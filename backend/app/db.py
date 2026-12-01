@@ -129,6 +129,59 @@ def ensure_runtime_schema() -> None:
             )
         conn.exec_driver_sql(FEEDBACK_SCHEMA_DDL)
         conn.exec_driver_sql(COMMENTS_SCHEMA_DDL)
+        # Tự động dọn các câu đã retired/voided còn sót trên kệ Làm bài và đồng bộ trạng thái rejected tại Duyệt đề
+        stale_sets = [
+            r["set_id"]
+            for r in q(
+                conn,
+                """SELECT DISTINCT wsi.set_id
+                   FROM live.weekly_set_items wsi
+                   JOIN live.weekly_sets ws USING (set_id)
+                   JOIN live.questions qq USING (question_id)
+                   WHERE ws.status IN ('draft', 'published') AND (wsi.is_voided OR qq.status = 'retired')""",
+            )
+        ]
+        if stale_sets:
+            ex(
+                conn,
+                """INSERT INTO live.audit_logs (actor_id, action, entity_type, entity_id, detail)
+                   SELECT NULL, 'question.retire', 'question', wsi.question_id::text,
+                          jsonb_build_object('weekly_effect', 'removed_from_published_set', 'via', 'startup_self_heal')
+                   FROM live.weekly_set_items wsi
+                   JOIN live.weekly_sets ws USING (set_id)
+                   JOIN live.questions qq USING (question_id)
+                   WHERE ws.status = 'published' AND (wsi.is_voided OR qq.status = 'retired')""",
+            )
+            ex(
+                conn,
+                """DELETE FROM live.weekly_set_items wsi
+                   USING live.weekly_sets ws, live.questions qq
+                   WHERE wsi.set_id = ws.set_id AND wsi.question_id = qq.question_id
+                     AND ws.status IN ('draft', 'published') AND (wsi.is_voided OR qq.status = 'retired')""",
+            )
+            for sid in stale_sets:
+                ex(conn, "UPDATE live.weekly_set_items SET position = position + 1000 WHERE set_id = :s", s=sid)
+                ex(
+                    conn,
+                    """UPDATE live.weekly_set_items i SET position = n.rn
+                       FROM (SELECT question_id, row_number() OVER (ORDER BY position) AS rn FROM live.weekly_set_items WHERE set_id = :s) n
+                       WHERE i.set_id = :s AND i.question_id = n.question_id""",
+                    s=sid,
+                )
+        if table_exists(conn, "draft.question_drafts"):
+            ex(
+                conn,
+                """UPDATE draft.question_drafts d
+                   SET status = 'rejected',
+                       status_reason = COALESCE(qq.retire_reason, 'Đã loại bỏ khỏi ngân hàng đề'),
+                       locked_by = NULL,
+                       review_lease_expires_at = NULL,
+                       updated_at = now()
+                   FROM live.questions qq
+                   WHERE qq.source_draft_id = d.draft_id
+                     AND qq.status = 'retired'
+                     AND d.status = 'approved'""",
+            )
         if table_exists(conn, "core.system_settings"):
             from .services import settings_registry
 

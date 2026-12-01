@@ -122,7 +122,7 @@ export function AdminQuestionFeedbackModal({
           <div className="flex flex-wrap items-center gap-2">
             <Flag className="w-4 h-4 text-brand" />
             <h3 className="text-base font-bold text-ink">
-              Chi tiết câu hỏi #{questionId} &amp; Phản hồi người học
+              {`Chi tiết câu hỏi #${questionId} & Phản hồi người học`}
             </h3>
             <span className="badge-neutral px-2 py-0.5 rounded text-xs font-semibold inline-flex items-center gap-1 tabular-nums">
               <ThumbsUp className="w-3 h-3" /> {fb.upvotes ?? 0}

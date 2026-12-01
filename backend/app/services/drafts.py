@@ -88,17 +88,17 @@ def _unpublish_live_question_for_draft(conn: Connection, draft_id: int, retire_r
     if not lq:
         return None
     qid = lq["question_id"]
-    affected = [
-        r["set_id"]
-        for r in q(
-            conn,
-            """SELECT i.set_id
-               FROM live.weekly_set_items i
-               JOIN live.weekly_sets ws USING (set_id)
-               WHERE i.question_id=:q AND ws.status IN ('draft', 'published')""",
-            q=qid,
-        )
-    ]
+    rows = q(
+        conn,
+        """SELECT i.set_id, ws.status AS set_status
+           FROM live.weekly_set_items i
+           JOIN live.weekly_sets ws USING (set_id)
+           WHERE i.question_id=:q AND ws.status IN ('draft', 'published')
+           FOR UPDATE OF ws""",
+        q=qid,
+    )
+    affected = [r["set_id"] for r in rows]
+    had_published = any(r["set_status"] == "published" for r in rows)
     if affected:
         ex(conn, "DELETE FROM live.weekly_set_items WHERE question_id=:q AND set_id = ANY(:sids)", q=qid, sids=affected)
         for sid in sorted(set(affected)):
@@ -115,6 +115,8 @@ def _unpublish_live_question_for_draft(conn: Connection, draft_id: int, retire_r
                    WHERE i.set_id=:s AND i.question_id = n.question_id""",
                 s=sid,
             )
+    if had_published:
+        audit.log(conn, None, "question.retire", "question", qid, {"reason": retire_reason, "weekly_effect": "removed_from_published_set", "via": "draft_unpublish"})
     ex(
         conn,
         "UPDATE live.questions SET status='retired', retired_at=now(), retire_reason=:r WHERE question_id=:q",

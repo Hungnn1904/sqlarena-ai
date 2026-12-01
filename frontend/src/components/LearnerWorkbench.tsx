@@ -265,7 +265,16 @@ export default function LearnerWorkbench({
         }
         setSql(buildStarterSql(d));
       })
-      .catch((e) => setErrorMsg(extractApiError(e, 'Không tải được nội dung câu hỏi')));
+      .catch((e) => {
+        if (e?.response?.status === 404) {
+          setSelectedId(null);
+          setQuestionDetail(null);
+          setViewMode('list');
+          loadQuestions();
+          return;
+        }
+        setErrorMsg(extractApiError(e, 'Không tải được nội dung câu hỏi'));
+      });
 
     getQuestionSubmissions(selectedId)
       .then((r) => setQSubs(r?.items || []))

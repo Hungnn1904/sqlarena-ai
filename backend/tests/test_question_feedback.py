@@ -221,7 +221,7 @@ def test_admin_feedback_filter_and_three_resolution_flows(client, admin_id, admi
     assert client.get(f"/api/v1/admin/drafts/{draft_id}", headers=admin_h).json()["status"] == "needs_human"
     assert client.get(f"/api/v1/questions/{qid_ai}", headers=learner2_h).status_code == 404 and ws_cur["set_id"] >= 1
 
-    # Hướng 2: Loại bỏ (Retire) trên qid_manual -> chuyển câu hỏi sang retired & đóng report resolved
+    # Hướng 2: Loại bỏ (Retire) trên qid_manual -> biến mất khỏi Làm bài, câu hỏi sang retired, bản nháp sang rejected ở Duyệt đề & đóng report resolved
     rep_retire = client.post(
         f"/api/v1/questions/{qid_manual}/reports",
         headers=learner2_h,
@@ -234,7 +234,16 @@ def test_admin_feedback_filter_and_three_resolution_flows(client, admin_id, admi
     )
     assert res_retire.status_code == 200
     assert res_retire.json()["report"]["status"] == "resolved"
-    assert client.get(f"/api/v1/admin/questions/{qid_manual}", headers=admin_h).json()["status"] == "retired"
+    q_after_retire = client.get(f"/api/v1/admin/questions/{qid_manual}", headers=admin_h).json()
+    assert q_after_retire["status"] == "retired"
+    assert q_after_retire["source_draft_id"] is not None
+    # Phải biến mất hoàn toàn khỏi danh sách Làm bài và trả 404 khi mở chi tiết phía người học
+    shelf_ids = [it["question_id"] for it in client.get("/api/v1/weekly/current/questions", headers=learner_h).json()["items"]]
+    assert qid_manual not in shelf_ids
+    assert client.get(f"/api/v1/questions/{qid_manual}", headers=learner_h).status_code == 404
+    # Đồng thời rơi vào trạng thái rejected tại tab Duyệt đề
+    rejected_drafts = client.get("/api/v1/admin/drafts?status=rejected", headers=admin_h).json()["items"]
+    assert any(d["draft_id"] == q_after_retire["source_draft_id"] and d["status"] == "rejected" for d in rejected_drafts)
 
 
 def test_manual_question_return_needs_human_roundtrip_reapprove(client, admin_id, admin_h, learner_h, skill_id):

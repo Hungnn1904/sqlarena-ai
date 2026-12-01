@@ -248,19 +248,14 @@ def close(conn: Connection, admin: dict, set_id: int) -> dict:
 
 # ------------------------------------------------------------------------------------------- tác động của retire
 def on_question_retired(conn: Connection, question_id: int) -> str | None:
-    it = q1(conn, "SELECT i.set_id, s.status FROM live.weekly_set_items i JOIN live.weekly_sets s USING (set_id) WHERE i.question_id=:q", q=question_id)
-    if not it:
+    it = q1(conn, "SELECT i.set_id, s.status FROM live.weekly_set_items i JOIN live.weekly_sets s USING (set_id) WHERE i.question_id=:q FOR UPDATE OF s", q=question_id)
+    if not it or it["status"] not in ("published", "draft"):
         return None
-    if it["status"] == "published":
-        ex(conn, "UPDATE live.weekly_set_items SET is_voided=true WHERE question_id=:q", q=question_id)
-        return "voided_in_published_set"
-    if it["status"] == "draft":
-        ex(conn, "DELETE FROM live.weekly_set_items WHERE question_id=:q", q=question_id)
-        ex(conn, "UPDATE live.weekly_set_items SET position = position + 1000 WHERE set_id=:s", s=it["set_id"])
-        ex(conn, """UPDATE live.weekly_set_items i SET position = n.rn FROM (SELECT question_id, row_number() OVER (ORDER BY position) AS rn
-                    FROM live.weekly_set_items WHERE set_id=:s) n WHERE i.set_id=:s AND i.question_id = n.question_id""", s=it["set_id"])
-        return "removed_from_draft_set"
-    return None
+    ex(conn, "DELETE FROM live.weekly_set_items WHERE question_id=:q AND set_id=:s", q=question_id, s=it["set_id"])
+    ex(conn, "UPDATE live.weekly_set_items SET position = position + 1000 WHERE set_id=:s", s=it["set_id"])
+    ex(conn, """UPDATE live.weekly_set_items i SET position = n.rn FROM (SELECT question_id, row_number() OVER (ORDER BY position) AS rn
+                FROM live.weekly_set_items WHERE set_id=:s) n WHERE i.set_id=:s AND i.question_id = n.question_id""", s=it["set_id"])
+    return "removed_from_published_set" if it["status"] == "published" else "removed_from_draft_set"
 
 
 # ------------------------------------------------------------------------------------------- người học
@@ -338,7 +333,7 @@ def current_set(conn: Connection) -> dict:
 
 def learner_view(conn: Connection, user_id: int | None = None) -> dict:
     s = current_set(conn)
-    n = q1(conn, "SELECT count(*) AS n FROM live.weekly_set_items WHERE set_id=:s", s=s["set_id"])["n"]
+    n = q1(conn, "SELECT count(*) AS n FROM live.weekly_set_items i JOIN live.questions qq USING (question_id) WHERE i.set_id=:s AND NOT i.is_voided AND qq.status='ready'", s=s["set_id"])["n"]
     solved_n = 0
     if user_id:
         solved_n = q1(
@@ -346,7 +341,8 @@ def learner_view(conn: Connection, user_id: int | None = None) -> dict:
             """SELECT COUNT(DISTINCT sub.question_id) AS n
                FROM live.submissions sub
                JOIN live.weekly_set_items i USING (question_id)
-               WHERE i.set_id=:s AND sub.user_id=:u AND sub.submission_status='passed'""",
+               JOIN live.questions qq USING (question_id)
+               WHERE i.set_id=:s AND NOT i.is_voided AND qq.status='ready' AND sub.user_id=:u AND sub.submission_status='passed'""",
             s=s["set_id"],
             u=user_id,
         )["n"] or 0
@@ -356,7 +352,7 @@ def learner_view(conn: Connection, user_id: int | None = None) -> dict:
 
 def learner_questions(conn: Connection, difficulty, skill_id, solved, search, page: int, size: int, user_id: int | None = None) -> dict:
     s = current_set(conn)
-    conds, p = ["i.set_id=:s"], {"s": s["set_id"], "u": user_id or 0}
+    conds, p = ["i.set_id=:s", "NOT i.is_voided", "qq.status='ready'"], {"s": s["set_id"], "u": user_id or 0}
     if difficulty:
         conds.append("qq.difficulty=:d"); p["d"] = difficulty
     if skill_id:
@@ -437,7 +433,7 @@ def learner_question(conn: Connection, question_id: int, user_id: int | None = N
                     JOIN live.questions qq USING (question_id)
                     LEFT JOIN draft.question_drafts d ON d.draft_id = qq.source_draft_id
                     LEFT JOIN draft.generation_jobs j ON j.job_id = d.job_id
-                    WHERE i.set_id=:s AND i.question_id=:q""",
+                    WHERE i.set_id=:s AND i.question_id=:q AND NOT i.is_voided AND qq.status='ready'""",
            s=s["set_id"], q=question_id, u=user_id or 0)
     if not r:
         raise not_found("Không tìm thấy câu hỏi")          # không thuộc bộ đề đang mở ⇒ 404 (không lộ tồn tại)

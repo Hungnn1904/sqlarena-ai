@@ -377,8 +377,15 @@ def resolve_report(admin: dict, report_id: int, payload: dict) -> dict:
             )
             audit.log(conn, admin["user_id"], "report.dismiss", "question_report", report_id, {"question_id": qid, "note": note})
         elif action == "retire":
+            retire_note = note or "Loại bỏ câu hỏi theo phản hồi người học"
             if qrow["status"] != "retired":
-                questions.retire(conn, admin, qid, note or "Loại bỏ câu hỏi theo phản hồi người học")
+                questions.retire(conn, admin, qid, retire_note)
+            else:
+                did_sync = questions._sync_draft_rejected_on_retire(conn, qrow, retire_note)
+                from . import weekly
+                effect = weekly.on_question_retired(conn, qid)
+                if effect:
+                    audit.log(conn, admin["user_id"], "question.retire", "question", qid, {"reason": retire_note, "weekly_effect": effect, "draft_id": did_sync})
             ex(
                 conn,
                 """UPDATE live.question_reports

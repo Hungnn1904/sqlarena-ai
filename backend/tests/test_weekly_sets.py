@@ -169,12 +169,16 @@ def test_learner_list_filters_and_order(client, admin_h, learner_h):
     assert client.get("/api/v1/weekly/current/questions?page_size=2&page=2", headers=learner_h).json()["items"][0]["question_id"] == qs[2]
 
 
-def test_retire_voids_in_published_set_and_blocks_restore(client, admin_h, learner_h):
+def test_retire_removes_from_published_set_marks_draft_rejected_and_blocks_restore(client, admin_h, learner_h):
     sid, qs = _published(client, admin_h, easy=2, hard=0)
     r = client.post(f"/api/v1/admin/questions/{qs[0]}/retire", json={"reason": "đề lỗi giữa tuần"}, headers=admin_h).json()
-    assert r["status"] == "retired" and r["weekly_effect"] == "voided_in_published_set"
+    assert r["status"] == "retired" and r["weekly_effect"] == "removed_from_published_set" and sid >= 1
+    assert r["source_draft_id"] is not None
     items = client.get("/api/v1/weekly/current/questions", headers=learner_h).json()["items"]
-    assert [(i["question_id"], i["is_voided"]) for i in items] == [(qs[0], True), (qs[1], False)]     # vẫn hiển thị, đánh dấu void
+    assert [(i["question_id"], i["position"]) for i in items] == [(qs[1], 1)]     # biến mất khỏi Làm bài, đánh lại position 1..N
+    assert client.get(f"/api/v1/questions/{qs[0]}", headers=learner_h).status_code == 404
+    rejected_ids = [d["draft_id"] for d in client.get("/api/v1/admin/drafts?status=rejected", headers=admin_h).json()["items"]]
+    assert r["source_draft_id"] in rejected_ids
     again = client.post(f"/api/v1/admin/questions/{qs[0]}/restore", json={}, headers=admin_h)
     assert again.status_code == 409 and again.json()["code"] == "QUESTION_ALREADY_USED"
 
@@ -261,3 +265,42 @@ def test_learner_filter_by_title_and_history_summary(client, admin_h, learner_h)
     assert h["total"] == 1 and h["items"][0]["question_count"] == 2 and h["items"][0]["week_start"] == "2026-10-19"
     assert set(h["items"][0]) == {"set_id", "title", "week_start", "closed_at", "question_count", "voided_count"}   # chỉ tóm tắt, không có nội dung đề
     assert client.get(f"/api/v1/questions/{a}", headers=learner_h).status_code == 404
+
+
+def test_restore_blocked_after_draft_return_needs_human_on_published_and_unassigned(client, admin_h):
+    # 1) Unassigned question reverted to needs_human cannot bypass mandatory gate via /restore (409 INVALID_STATE)
+    with db.begin() as conn:
+        w_id = db.q1(conn, "SELECT world_id FROM core.worlds LIMIT 1")["world_id"]
+        did1 = db.q1(
+            conn,
+            """INSERT INTO draft.question_drafts (world_id, title, question, difficulty, skill_ids, blueprint, status, reference_sql, compare_mode, gen_model, gen_prompt_version)
+               VALUES (:w, 'Draft U1', 'Mô tả U1', 1, ARRAY[1], '{}'::jsonb, 'approved', 'SELECT 1', 'unordered', 'manual', 'v1') RETURNING draft_id""",
+            w=w_id,
+        )["draft_id"]
+    q_unassigned = make_question(1, title="Unassigned Q1")
+    with db.begin() as conn:
+        db.ex(conn, "UPDATE live.questions SET source_draft_id=:d WHERE question_id=:q", d=did1, q=q_unassigned)
+
+    assert client.post(f"/api/v1/admin/drafts/{did1}/return-needs-human", json={"note": "review again"}, headers=admin_h).status_code == 200
+    r_bypass = client.post(f"/api/v1/admin/questions/{q_unassigned}/restore", json={}, headers=admin_h)
+    assert r_bypass.status_code == 409 and r_bypass.json()["code"] == "INVALID_STATE"
+
+    # 2) Published question reverted via return-needs-human records removed_from_published_set -> /restore returns 409 QUESTION_ALREADY_USED
+    set_week_target(client, admin_h, 1, 0, 0)
+    with db.begin() as conn:
+        w_id = db.q1(conn, "SELECT world_id FROM core.worlds LIMIT 1")["world_id"]
+        did2 = db.q1(
+            conn,
+            """INSERT INTO draft.question_drafts (world_id, title, question, difficulty, skill_ids, blueprint, status, reference_sql, compare_mode, gen_model, gen_prompt_version)
+               VALUES (:w, 'Draft Pub', 'Mô tả Pub', 1, ARRAY[1], '{}'::jsonb, 'approved', 'SELECT 1', 'unordered', 'manual', 'v1') RETURNING draft_id""",
+            w=w_id,
+        )["draft_id"]
+    q_pub = make_question(1, title="Published Q2")
+    with db.begin() as conn:
+        db.ex(conn, "UPDATE live.questions SET source_draft_id=:d WHERE question_id=:q", d=did2, q=q_pub)
+    sid = _create(client, admin_h).json()["set_id"]
+    assert client.post(f"/api/v1/admin/weekly-sets/{sid}/publish", headers=admin_h).status_code == 200
+    assert client.post(f"/api/v1/admin/drafts/{did2}/return-needs-human", json={"note": "unpublish"}, headers=admin_h).status_code == 200
+    r_used = client.post(f"/api/v1/admin/questions/{q_pub}/restore", json={}, headers=admin_h)
+    assert r_used.status_code == 409 and r_used.json()["code"] == "QUESTION_ALREADY_USED"
+
