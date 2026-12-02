@@ -1,0 +1,7 @@
+[run]
+omit =
+    */test_*.py
+    */*_test.py
+    */backend/tests/*
+    */__pycache__/*
+    */alembic/*

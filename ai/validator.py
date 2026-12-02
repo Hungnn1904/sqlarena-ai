@@ -158,7 +158,7 @@ def parse_select(sql):
     for tag, node in walk(tree):
         if tag.endswith("Stmt") and tag != "SelectStmt":
             raise ValueError(f"SQL bi cam: {tag}")
-        if tag in {"IntoClause", "LockingClause", "RangeTableSample", "RangeFunction",
+        if tag in {"IntoClause", "intoClause", "LockingClause", "RangeTableSample", "RangeFunction",
                    "SQLValueFunction", "CollateClause", "A_Indirection"}:
             raise ValueError(f"SQL chua duoc ho tro an toan: {tag}")
         if tag[:1].isupper() and isinstance(node, dict) and tag not in SAFE_NODES:
@@ -169,7 +169,7 @@ def parse_select(sql):
                 raise ValueError("Chi cho phep ham built-in pg_catalog.")
             if names[-1] not in SAFE_FUNCTIONS:
                 raise ValueError(f"Ham khong nam trong allowlist: {names[-1]}")
-        if tag == "TypeName":
+        if tag in ("TypeName", "typeName") and isinstance(node, dict):
             names = strings(node.get("names", []))
             if not names or names[-1] not in SAFE_TYPES or (
                     len(names) > 1 and names[:-1] != ["pg_catalog"]):
