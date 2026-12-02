@@ -37,6 +37,11 @@ def _reset_engine_singletons() -> None:
 
 @pytest.fixture(autouse=True)
 def _reset_gateway_runtime_state():
+    env_snapshot = os.environ.copy()
     _reset_engine_singletons()
-    yield
-    _reset_engine_singletons()
+    try:
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(env_snapshot)
+        _reset_engine_singletons()

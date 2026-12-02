@@ -1,11 +1,10 @@
-"""Unit tests cho `backend/app/pipeline/engine.py` (cổng apithat.dev, lọc model, tách JSON & sổ cái LLM)."""
+"""Unit tests cho `backend/app/pipeline/engine.py` (cổng apithat.dev, nén prompt, xoay vòng model & sổ cái LLM)."""
 from __future__ import annotations
 
-import io
 import json
 import urllib.error
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -39,16 +38,78 @@ def test_url_normalization_key_masking_and_clean_json_extraction():
     assert json.loads(eng._extract_clean_json("```json\n{\"ok\": true}\n```")) == {"ok": True}
     assert json.loads(eng._extract_clean_json(" commentary before {\"a\": 1} trailing ")) == {"a": 1}
     assert eng._extract_clean_json("{broken json}") == "{broken json}"
+    assert eng._extract_clean_json("plain text no braces") == "plain text no braces"
 
 
-def test_probe_apithat_key_filters_non_text_models_and_maps_http_errors():
+def test_merged_env_set_runtime_gateway_key_status_and_load_config(tmp_path: Path, monkeypatch):
+    fake_repo = tmp_path / "repo"
+    fake_backend = fake_repo / "backend"
+    fake_runtime = fake_repo / ".runtime"
+    fake_backend.mkdir(parents=True)
+    fake_runtime.mkdir(parents=True)
+    (fake_backend / ".env").write_text(
+        "# comment\nKEEP=1\nCATALOG_DB_USER=\nCATALOG_DB_PASSWORD=\nENTERPRISE_DB_USER=ent_u\nENTERPRISE_DB_PASSWORD=ent_p\n",
+        encoding="utf-8",
+    )
+    (fake_runtime / "gateway.env").write_text("APITHAT_MODEL=gpt-6-sol\n", encoding="utf-8")
+
+    monkeypatch.delenv("CATALOG_DB_USER", raising=False)
+    monkeypatch.delenv("CATALOG_DB_PASSWORD", raising=False)
+    monkeypatch.delenv("ENTERPRISE_DB_USER", raising=False)
+    monkeypatch.delenv("ENTERPRISE_DB_PASSWORD", raising=False)
+    monkeypatch.delenv("APITHAT_API_KEY", raising=False)
+
+    with (
+        patch.object(eng, "REPO_ROOT", fake_repo),
+        patch.object(eng, "BACKEND_DIR", fake_backend),
+        patch.object(eng.Path, "home", return_value=tmp_path / "nohome"),
+    ):
+        merged = eng._merged_env()
+        assert merged["CATALOG_DB_USER"] == "ent_u"
+        assert merged["CATALOG_DB_PASSWORD"] == "ent_p"
+
+        st_unconf = eng.get_gateway_status()
+        assert st_unconf["configured"] is False and st_unconf["valid"] is False
+
+        models_json = json.dumps({"data": [{"id": "gpt-5.6-sol"}, {"id": "whisper-1"}]})
+        with patch("urllib.request.urlopen", return_value=_FakeHttpResp(models_json)):
+            info = eng.set_runtime_gateway_key("sk-live-1234567890abcdef", persist_env=True)
+            assert info["valid"] is True and info["preferred_model"] == "gpt-5.6-sol"
+            st_ok = eng.get_gateway_status()
+            assert st_ok["valid"] is True
+
+        # Nhánh chịu lỗi OSError khi chmod / mkdir
+        with (
+            patch("urllib.request.urlopen", return_value=_FakeHttpResp(models_json)),
+            patch.object(eng.os, "chmod", side_effect=OSError("ro fs")),
+            patch.object(Path, "mkdir", side_effect=OSError("ro dir")),
+        ):
+            eng.set_runtime_gateway_key("sk-live-1234567890abcdef", preferred_model="gpt-6.1-terra", persist_env=True)
+
+        # get_gateway_status khi probe báo lỗi
+        with patch.object(eng, "probe_apithat_key", side_effect=ValueError("expired key")):
+            st_bad = eng.get_gateway_status()
+            assert st_bad["configured"] is True and st_bad["valid"] is False and "expired key" in st_bad["error"]
+
+        orig_dv = eng.arena.dotenv_values
+        try:
+            with patch.object(eng.rv, "load_review_config", return_value={"MAX_RETRIES": 5, "REVIEW_REPAIR_ROUNDS": 3}):
+                cfg = eng.load_engine_config({"CUSTOM": 1})
+            assert cfg["MAX_RETRIES"] == 2
+            assert cfg["REVIEW_REPAIR_ROUNDS"] == 1
+            assert cfg["MODEL_NAME"] == "llama3"
+            assert cfg["APITHAT_API_KEY"] == "sk-live-1234567890abcdef"
+        finally:
+            eng.arena.dotenv_values = orig_dv
+
+
+def test_probe_apithat_key_filters_models_and_maps_http_and_network_errors():
     with pytest.raises(ValueError, match="APITHAT_API_KEY"):
         eng.probe_apithat_key("short")
 
     payload = json.dumps({
         "data": [
             {"id": "text-embedding-3-large"},
-            {"id": "whisper-large"},
             {"id": "gpt-6.1-terra"},
             {"id": "gpt-5.6-sol"},
             {"id": "custom-sql-model"},
@@ -57,7 +118,6 @@ def test_probe_apithat_key_filters_non_text_models_and_maps_http_errors():
     with patch("urllib.request.urlopen", return_value=_FakeHttpResp(payload)) as mock_open:
         models = eng.probe_apithat_key("sk-valid-1234567890abcdef")
         assert models == ["gpt-5.6-sol", "gpt-6.1-terra", "custom-sql-model"]
-        # Lần gọi thứ 2 trong 300s lấy từ bộ nhớ đệm, không mở lại kết nối HTTP
         assert eng.probe_apithat_key("sk-valid-1234567890abcdef") == models
         assert mock_open.call_count == 1
 
@@ -78,32 +138,102 @@ def test_probe_apithat_key_filters_non_text_models_and_maps_http_errors():
     finally:
         err_503.close()
 
+    with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("DNS lookup failed")):
+        with pytest.raises(ValueError, match="Lỗi mạng"):
+            eng.probe_apithat_key("sk-neterr-1234567890abcdef")
 
-def test_gateway_request_handles_sse_stream_claude_messages_and_non_dict_rejection(tmp_path: Path):
-    env_file = tmp_path / ".env"
-    env_file.write_text("KEEP=1\nAPITHAT_MODEL=old\n", encoding="utf-8")
-    eng._upsert_env_secret(env_file, {"APITHAT_MODEL": "gpt-5.6-sol", "NEW_KEY": "val"})
-    saved = env_file.read_text(encoding="utf-8")
-    assert "KEEP=1" in saved and "APITHAT_MODEL=gpt-5.6-sol" in saved and "NEW_KEY=val" in saved
+
+def test_gateway_request_passthrough_tags_prompt_compaction_and_claude_messages(monkeypatch):
+    monkeypatch.delenv("APITHAT_API_KEY", raising=False)
+    with (
+        patch.object(eng, "_merged_env", return_value={}),
+        patch.object(eng, "_raw_ollama_request", return_value={"raw": True}) as m_raw,
+    ):
+        assert eng.gateway_or_ollama_request({}, "/api/generate", {"prompt": "hi"}) == {"raw": True}
+        assert m_raw.call_count == 1
 
     cfg = {"APITHAT_API_KEY": "sk-live-abcdef1234567890", "APITHAT_BASE_URL": "https://apithat.dev/v1"}
+    tags = eng.gateway_or_ollama_request(cfg, "/api/tags")
+    assert any(m["name"] == "llama3" for m in tags["models"])
+
+    with patch.object(eng, "_raw_ollama_request", return_value={"ver": "0.1"}) as m_ver:
+        assert eng.gateway_or_ollama_request(cfg, "/api/version") == {"ver": "0.1"}
+        m_ver.assert_called_once()
+
+    # 1) Model A prompt compaction + SSE keepalive/malformed line
+    ctx_payload = {
+        "world_schema": {
+            "tables": [{"table": "orders", "columns": [{"name": "order_id"}]}],
+            "fk_relations": [{"table_name": "orders", "columns": ["order_id"], "referenced_table": "orders", "referenced_columns": ["order_id"]}],
+            "context_group": {"domain": "Sales", "min_tables": 1, "max_tables": 2, "primary_tables": ["orders"]},
+        },
+        "source_references": [{"goal_to_avoid": "Liệt kê đơn hàng cũ"}],
+    }
+    prompt_a = (
+        'TASK: {"skill": "S2", "difficulty": "medium"}\n'
+        f"CONTEXT:\n{json.dumps(ctx_payload)}\n\nPREVIOUS ATTEMPT FAILED: missing col\n\nOUTPUT OBJECT: {{}}"
+    )
     sse = (
-        'data: {"choices":[{"delta":{"content":"{\\"sql\\": "}}]}\n'
-        'data: {"choices":[{"delta":{"content":"\\"SELECT 1\\"}"}}]}\n'
+        ": keepalive\n"
+        "data: {not-valid-json}\n"
+        'data: {"choices":[{"delta":{"content":"{\\"title\\": \\"T\\""}}]}\n'
+        'data: {"choices":[{"delta":{"content":", \\"ok\\": true}"}}]}\n'
         "data: [DONE]\n"
     )
-    models_resp = _FakeHttpResp(json.dumps({"data": [{"id": "gpt-5.6-sol"}]}))
-    with patch("urllib.request.urlopen", side_effect=[models_resp, _FakeHttpResp(sse)]):
-        out = eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": "Write SQL", "format": {"properties": {"sql": {"type": "string"}}}})
-        assert out["done"] is True and json.loads(out["response"]) == {"sql": "SELECT 1"}
+    with (
+        patch.object(eng, "probe_apithat_key", side_effect=RuntimeError("probe blip")),
+        patch("urllib.request.urlopen", return_value=_FakeHttpResp(sse)),
+    ):
+        out_a = eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": prompt_a, "format": {"properties": {"title": {"type": "string"}}}})
+        assert out_a["model"] == "llama3" and json.loads(out_a["response"])["ok"] is True
 
-    # Mảng JSON `[1, 2]` không phải JSON object -> bị từ chối sau khi thử hết candidate
-    with patch("urllib.request.urlopen", return_value=_FakeHttpResp('{"choices":[{"message":{"content":"[1,2]"}}]}')):
+    # 2) Model B solver prompt compaction + Anthropic claude-* messages endpoint
+    prompt_b = "Head\n\nNORMALIZED QUESTION CONTRACT\nold\n\nSQL RULES:\nrules\n\nSOLVED EXAMPLES\nex\n\nReturn only JSON:\n{}"
+    anth_body = json.dumps({"content": [{"type": "text", "text": '{"sql": "SELECT 1"}'}]})
+    cfg_claude = {**cfg, "APITHAT_MODEL": "claude-sonnet-5-5"}
+    with (
+        patch.object(eng, "probe_apithat_key", return_value=["gpt-5.6-sol"]),
+        patch("urllib.request.urlopen", return_value=_FakeHttpResp(anth_body)),
+    ):
+        out_b = eng.gateway_or_ollama_request(cfg_claude, "/api/generate", {"prompt": prompt_b})
+        assert out_b["model"] == "qwen2.5-coder:7b" and json.loads(out_b["response"]) == {"sql": "SELECT 1"}
+
+    # 3) Auditor prompt compaction + non-stream JSON response + fallback malformed JSON prompts
+    audit_in = {"query_contract": {"question_lines": ["Trả về cột order_id"]}, "candidate_sql": "SELECT order_id FROM orders"}
+    prompt_aud = "AUDIT INPUT JSON:\n" + json.dumps(audit_in)
+    non_stream = json.dumps({"choices": [{"message": {"content": '{"verdict": "pass"}'}}]})
+    with (
+        patch.object(eng, "probe_apithat_key", return_value=["gpt-5.6-sol"]),
+        patch("urllib.request.urlopen", return_value=_FakeHttpResp(non_stream)),
+    ):
+        out_aud = eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": prompt_aud, "format": {"properties": {"verdict": {"type": "string"}}}})
+        assert json.loads(out_aud["response"]) == {"verdict": "pass"}
+
+    for broken_prompt in (
+        "CONTEXT:\n{bad\n\nOUTPUT OBJECT",
+        "H\n\nSQL RULES:\nr\n\nNORMALIZED QUESTION CONTRACT\nc\n\nSOLVED EXAMPLES\ne\n\nReturn only JSON:\n{}",
+        "AUDIT INPUT JSON:\n{bad",
+    ):
+        with (
+            patch.object(eng, "probe_apithat_key", return_value=["gpt-5.6-sol"]),
+            patch("urllib.request.urlopen", return_value=_FakeHttpResp(non_stream)),
+        ):
+            assert eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": broken_prompt})["done"] is True
+
+    with (
+        patch.object(eng, "probe_apithat_key", return_value=["gpt-5.6-sol"]),
+        patch("urllib.request.urlopen", return_value=_FakeHttpResp('{"choices":[{"message":{"content":"[1,2]"}}]}')),
+    ):
         with pytest.raises(ValueError, match="Gateway apithat.dev error"):
-            eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": "Write SQL"})
+            eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": "Write SQL", "format": {"properties": {"sql": {}}}})
 
 
-def test_ledgered_request_enforces_context_and_records_timeout_vs_success():
+def test_ledgered_request_concurrency_tags_bypass_and_timeout_vs_success():
+    eng.set_concurrency(3)
+    eng.set_transport(lambda *_a, **_k: {"models": []})
+    assert eng.ledgered_request({}, "/api/tags") == {"models": []}
+    eng.set_transport(None)
+
     with pytest.raises(RuntimeError, match="fail closed"):
         eng.ledgered_request({}, "/api/generate", {"prompt": "SELECT 1"})
 
@@ -119,11 +249,7 @@ def test_ledgered_request_enforces_context_and_records_timeout_vs_success():
     assert [e[1] for e in events] == ["running", "succeeded"]
 
     events.clear()
-
-    def _timeout_transport(*_a, **_k):
-        raise TimeoutError("Request timeout after 75s")
-
-    eng.set_transport(_timeout_transport)
+    eng.set_transport(MagicMock(side_effect=TimeoutError("Request timeout after 75s")))
     with eng.llm_context(job_id=1, draft_id=2, stage="solve_b", prompt_name="p", prompt_version="v1"):
         with pytest.raises(TimeoutError):
             eng.ledgered_request({}, "/api/generate", {"prompt": "hi"})
