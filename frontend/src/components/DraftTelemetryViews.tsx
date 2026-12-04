@@ -2,24 +2,14 @@
 
 import React, { useState } from 'react';
 import {
-  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Clock,
-  Cpu,
   ShieldCheck,
-  Wrench,
   XCircle,
 } from 'lucide-react';
 
-const PIPELINE_STEPS = [
-  { id: 1, short: '1. Model A', full: 'Model A: Sinh đề bài & Chữ ký logic' },
-  { id: 2, short: '2. Validator', full: 'Validator: Kiểm tra Schema, Độ khó & Trùng đề' },
-  { id: 3, short: '3. Model B', full: 'Model B: Giải đề độc lập (Blind Solving)' },
-  { id: 4, short: '4. Đồng thuận', full: 'Thực thi PostgreSQL 17 & Kiểm tra đồng thuận' },
-  { id: 5, short: '5. Kiểm toán', full: 'Kiểm toán ngữ nghĩa & Chốt Test Cases' },
-];
+export { DraftPipelineRowProgress, JobActivePipelineBanner } from './PipelineStageLadder';
 
 function formatVerdictLabel(status?: string | null): { text: string; cls: string } {
   switch (status) {
@@ -34,159 +24,6 @@ function formatVerdictLabel(status?: string | null): { text: string; cls: string
   }
 }
 
-export function JobActivePipelineBanner({
-  job,
-  elapsedSec,
-  activeModel,
-}: {
-  job: any;
-  elapsedSec: number;
-  activeModel?: string | null;
-}) {
-  if (!job) return null;
-  const isFailed = job.status === 'failed';
-  const isRunning = job.status === 'running' || job.status === 'queued';
-  if (!isRunning && !isFailed) return null;
-
-  return (
-    <div className="px-4 py-3 bg-canvas border-b border-line space-y-2 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="font-semibold text-ink tabular-nums">
-          {isFailed
-            ? `Đợt sinh đề #${job.job_id} dừng do sự cố (${job.created_count ?? 0}/${job.requested_count ?? 0} câu)`
-            : `Đang chạy Đợt #${job.job_id}: đã sinh ${job.created_count ?? 0}/${job.requested_count ?? 0} câu`}
-        </span>
-        <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
-          {activeModel && (
-            <span className="badge-neutral px-2 py-0.5 rounded font-semibold inline-flex items-center gap-1">
-              <Cpu className="w-3 h-3" />
-              <span>{activeModel}</span>
-            </span>
-          )}
-          {isRunning && (
-            <span className="badge-info px-2 py-0.5 rounded font-semibold inline-flex items-center gap-1">
-              <Clock className="w-3 h-3" />
-              <span>Đang chạy: {elapsedSec}s</span>
-            </span>
-          )}
-        </div>
-      </div>
-
-      {isRunning && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-          {PIPELINE_STEPS.map((st) => {
-            const active = st.id === 1;
-            return (
-              <div
-                key={st.id}
-                title={st.full}
-                className={`px-2 py-1 rounded border text-[11px] font-semibold truncate ${
-                  active ? 'badge-info border-transparent' : 'bg-surface border-line text-muted'
-                }`}
-              >
-                {st.short}
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {job.error_message && (
-        <div className="px-2.5 py-1.5 rounded-lg badge-hard font-medium flex items-center gap-1.5">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-          <span>{String(job.error_message)}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function DraftPipelineRowProgress({ draft }: { draft: any }) {
-  const lp = draft?.live_progress;
-  if (!lp) return null;
-
-  const currentStep = Number(lp.step || 2);
-  const isRunning = Boolean(lp.is_running);
-  const isApproved = draft.status === 'approved';
-  const isRejected = draft.status === 'rejected';
-  const isNeedsHuman = draft.status === 'needs_human';
-
-  return (
-    <div className="pt-1.5 space-y-1.5">
-      {/* 5-Stage Pipeline Stepper */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-1">
-        {PIPELINE_STEPS.map((st) => {
-          const done = currentStep > st.id || (!isRunning && currentStep >= st.id && isApproved);
-          const current = currentStep === st.id && (isRunning || !isApproved);
-          let cls = 'bg-canvas border-line text-muted';
-          if (done) {
-            cls = 'badge-easy border-transparent';
-          } else if (current) {
-            if (isRejected) cls = 'badge-hard border-transparent';
-            else if (isNeedsHuman) cls = 'badge-medium border-transparent';
-            else cls = 'badge-info border-transparent';
-          }
-          return (
-            <div
-              key={st.id}
-              title={st.full}
-              className={`px-2 py-1 rounded border text-[11px] font-semibold truncate ${cls}`}
-            >
-              {st.short}
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Sub-step Live Telemetry Chips */}
-      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-text2 tabular-nums">
-        <span className="font-medium text-ink">{lp.step_label}</span>
-        <span>·</span>
-        <span>
-          {lp.active_sample
-            ? `Mẫu đang giải: ${lp.active_sample}/${lp.samples_total || 3}`
-            : `Mẫu giải: ${lp.samples_done ?? 0}/${lp.samples_total || 3}`}
-        </span>
-        {lp.active_model && (
-          <>
-            <span>·</span>
-            <span className="inline-flex items-center gap-1 font-semibold text-ink">
-              <Cpu className="w-3 h-3 text-brand" />
-              <span>{lp.active_model}</span>
-            </span>
-          </>
-        )}
-        {lp.elapsed_seconds !== null && lp.elapsed_seconds !== undefined && (
-          <>
-            <span>·</span>
-            <span>
-              {isRunning ? `Đang chạy: ${lp.elapsed_seconds}s` : `Thời gian: ${lp.elapsed_seconds}s`}
-            </span>
-          </>
-        )}
-        {Number(lp.repair_round || 0) > 0 && (
-          <span className="badge-medium px-1.5 py-0.5 rounded font-semibold inline-flex items-center gap-1">
-            <Wrench className="w-3 h-3" />
-            <span>
-              {isRunning
-                ? `Đang tự sửa SQL vòng ${lp.repair_round}/${lp.max_repair_rounds || 2}`
-                : `Đã tự sửa vòng ${lp.repair_round}/${lp.max_repair_rounds || 2}`}
-            </span>
-          </span>
-        )}
-      </div>
-
-      {/* Inline Error Alert */}
-      {lp.error_alert && (
-        <div className="px-2.5 py-1.5 rounded-lg badge-hard text-[11px] font-semibold flex items-center gap-1.5">
-          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-          <span>{lp.error_alert}</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function DraftAcceptanceDossier({
   dossier,
   onSelectRunSql,
@@ -195,10 +32,12 @@ export function DraftAcceptanceDossier({
   onSelectRunSql?: (runId: number, sql: string) => void;
 }) {
   const [expanded, setExpanded] = useState(true);
+  const [showNearestSql, setShowNearestSql] = useState(false);
   if (!dossier) return null;
 
   const verdict = dossier.verdict || {};
   const orig = dossier.originality || {};
+  const nearestQ = orig.nearest_question || null;
   const cons = dossier.consensus || {};
   const checklist: any[] = Array.isArray(dossier.checklist) ? dossier.checklist : [];
   const rt = dossier.repair_and_traps || {};
@@ -254,8 +93,8 @@ export function DraftAcceptanceDossier({
 
         {expanded && (
           <>
-            {/* Block 2: Originality & Anti-Duplicate */}
-            <div className="pt-3 space-y-2">
+            {/* Block 2: Originality, Anti-Duplicate & Nearest Question Preview */}
+            <div className="pt-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-ink">
                   2. Chỉ số độc bản &amp; Chống trùng đề
@@ -285,8 +124,12 @@ export function DraftAcceptanceDossier({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
                 <div className="p-2 rounded-lg bg-surface border border-line">
                   <div className="text-muted">Câu gần giống nhất</div>
-                  <div className="font-semibold text-ink mt-0.5 tabular-nums">
-                    {orig.nearest_id ? `${orig.nearest_id} (${orig.similarity_pct ?? 0}%)` : 'Không có bản ghi gần'}
+                  <div className="font-semibold text-ink mt-0.5 tabular-nums truncate">
+                    {nearestQ
+                      ? `${nearestQ.id} · ${nearestQ.title}`
+                      : orig.nearest_id
+                        ? `${orig.nearest_id} (${orig.similarity_pct ?? 0}%)`
+                        : 'Không có bản ghi gần'}
                   </div>
                 </div>
                 <div className="p-2 rounded-lg bg-surface border border-line">
@@ -302,6 +145,46 @@ export function DraftAcceptanceDossier({
                   </div>
                 </div>
               </div>
+
+              {nearestQ && (
+                <div className="p-3 rounded-lg bg-surface border border-line space-y-2 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-bold text-ink">
+                        Đối chiếu câu gần giống nhất:
+                      </span>
+                      <span className="badge-neutral px-2 py-0.5 rounded font-semibold">
+                        {nearestQ.origin_label || nearestQ.id}
+                      </span>
+                      <span className="badge-info px-2 py-0.5 rounded font-semibold tabular-nums">
+                        Tương đồng {nearestQ.similarity_pct ?? orig.similarity_pct ?? 0}%
+                      </span>
+                    </div>
+                    {nearestQ.reference_sql && (
+                      <button
+                        type="button"
+                        onClick={() => setShowNearestSql((prev) => !prev)}
+                        className="btn-secondary px-2.5 min-h-7 rounded text-[11px] font-semibold whitespace-nowrap"
+                      >
+                        {showNearestSql ? 'Ẩn SQL đối chiếu' : 'Xem SQL đối chiếu'}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="space-y-1">
+                    <div className="font-semibold text-ink">{nearestQ.title}</div>
+                    <p className="text-text2 leading-relaxed whitespace-pre-wrap">
+                      {nearestQ.question}
+                    </p>
+                  </div>
+
+                  {showNearestSql && nearestQ.reference_sql && (
+                    <pre className="p-2.5 rounded bg-canvas border border-line font-mono text-[11px] text-ink whitespace-pre-wrap break-words">
+                      {nearestQ.reference_sql}
+                    </pre>
+                  )}
+                </div>
+              )}
             </div>
 
             {/* Block 3: Model B Consensus & SQL Matrix */}

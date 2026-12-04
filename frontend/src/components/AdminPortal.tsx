@@ -17,7 +17,6 @@ import {
   Sparkles,
   CalendarRange,
   Users,
-  Settings,
   Database,
   RotateCcw,
   ThumbsUp,
@@ -61,9 +60,7 @@ import {
   getAdminUsers,
   getAdminUserDetail,
   updateAdminUser,
-  getAdminSettings,
   getAdminSkills,
-  updateAdminSetting,
   getDatasetSchema,
   extractApiError,
 } from '../lib/api';
@@ -75,7 +72,7 @@ import {
 } from './DraftTelemetryViews';
 import { AdminQuestionFeedbackModal } from './AdminQuestionFeedbackModal';
 
-type AdminTabId = 'users' | 'generate' | 'drafts' | 'weekly' | 'bank' | 'settings';
+type AdminTabId = 'users' | 'generate' | 'drafts' | 'weekly' | 'bank';
 
 const SKILL_OPTIONS = [
   { id: 1, code: 'S1', name: 'SELECT / WHERE' },
@@ -97,14 +94,6 @@ function formatVnDateTime(iso?: string | null): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return String(iso);
   return d.toLocaleString('vi-VN');
-}
-
-function formatAiStageLabel(stage?: string | null): string {
-  const s = String(stage || '').toLowerCase();
-  if (s.includes('gen') || s.includes('blueprint') || s.includes('author')) {
-    return 'Model A · Sinh đề';
-  }
-  return 'Model B · Kiểm duyệt';
 }
 
 function formatDraftStatusBadge(status?: string | null): { text: string; cls: string } {
@@ -249,14 +238,12 @@ export default function AdminPortal({
   const [weeklySetDetail, setWeeklySetDetail] = useState<any>(null);
   const [loadingWeeklyDetail, setLoadingWeeklyDetail] = useState(false);
 
-  // Tab 5 & 6: Bank & Settings
+  // Tab 5: Bank
   const [allBankStatusFilter, setAllBankStatusFilter] = useState<string>('');
   const [bankHasReportsOnly, setBankHasReportsOnly] = useState<boolean>(false);
   const [selectedBankQuestionId, setSelectedBankQuestionId] = useState<number | null>(null);
   const [bankSearch, setBankSearch] = useState<string>('');
   const [allBankQuestions, setAllBankQuestions] = useState<any[]>([]);
-  const [settingsList, setSettingsList] = useState<any[]>([]);
-  const [settingEdits, setSettingEdits] = useState<Record<string, string>>({});
 
   // Data Loaders
   const loadSkillsAndSchema = async () => {
@@ -286,19 +273,6 @@ export default function AdminPortal({
       if (scRes?.tables) {
         setSchemaTables(scRes.tables);
       }
-    } catch {}
-  };
-
-  const loadSettings = async () => {
-    try {
-      const s = await getAdminSettings();
-      const items = (s?.items || []).filter((it: any) => it.key !== 'review.approval_mode');
-      setSettingsList(items);
-      const map: Record<string, string> = {};
-      items.forEach((it: any) => {
-        map[it.key] = typeof it.value === 'string' ? it.value : JSON.stringify(it.value);
-      });
-      setSettingEdits(map);
     } catch {}
   };
 
@@ -489,7 +463,6 @@ export default function AdminPortal({
     if (!isAdmin) return;
     loadUsers();
     loadSkillsAndSchema();
-    loadSettings();
     loadDrafts();
     loadJobs();
     loadGroups();
@@ -514,7 +487,6 @@ export default function AdminPortal({
       loadWeekly();
     }
     if (activeTab === 'bank') loadAllBankQuestions();
-    if (activeTab === 'settings') loadSettings();
   }, [activeTab, allBankStatusFilter, bankHasReportsOnly, isAdmin]);
 
   // Real-time 2s polling whenever ANY job is queued/running OR ANY draft is pending/reviewing!
@@ -1177,25 +1149,6 @@ export default function AdminPortal({
     }
   };
 
-  const handleUpdateSetting = async (key: string) => {
-    setMsg(null);
-    setErr(null);
-    try {
-      const raw = settingEdits[key] ?? '';
-      let parsed: any = raw;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        parsed = raw;
-      }
-      await updateAdminSetting(key, parsed);
-      setMsg(`Đã cập nhật cấu hình ${key}.`);
-      loadSettings();
-    } catch (e: any) {
-      setErr(extractApiError(e, 'Cập nhật cấu hình không thành công'));
-    }
-  };
-
   const handleToggleUser = async (u: any, field: 'role' | 'status') => {
     try {
       const payload =
@@ -1255,7 +1208,6 @@ export default function AdminPortal({
             )
           : null,
     },
-    { id: 'settings', label: 'Cấu hình', icon: Settings },
   ];
 
   return (
@@ -1876,7 +1828,7 @@ export default function AdminPortal({
                 </button>
               </form>
 
-              {/* Right Column: Danh sách sinh đề + Compact Nhật ký gọi AI */}
+              {/* Right Column: Danh sách sinh đề + Thang Loading 5 chặng chi tiết */}
               <div className="lg:col-span-7 space-y-4">
                 <div className="bg-surface border border-line rounded-xl overflow-hidden">
                   <div className="px-5 py-3.5 bg-soft border-b border-line flex flex-wrap items-center justify-between gap-2">
@@ -1916,7 +1868,7 @@ export default function AdminPortal({
                     activeModel={llmUsage?.models?.generator || null}
                   />
 
-                  <div className="divide-y divide-line max-h-[480px] overflow-y-auto">
+                  <div className="divide-y divide-line max-h-[640px] overflow-y-auto">
                     {drafts.length === 0 ? (
                       <div className="p-8 text-center text-sm text-muted">
                         Chưa có câu hỏi nào được sinh. Hãy chọn kỹ năng và bấm Tạo đề AI ở khung bên trái.
@@ -1934,7 +1886,7 @@ export default function AdminPortal({
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0 flex-1 space-y-1">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <code className="text-xs font-bold text-brand">
+                                  <code className="font-mono text-xs font-bold text-brand">
                                     #{d.draft_id}
                                   </code>
                                   <span className="text-sm font-bold text-ink leading-snug">
@@ -1972,74 +1924,6 @@ export default function AdminPortal({
                             </div>
 
                             <DraftPipelineRowProgress draft={d} />
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-
-                {/* Compact AI Call Log (max-h-36, text-xs, 1 slim line per call, zero internal model names) */}
-                <div className="bg-surface border border-line rounded-xl overflow-hidden">
-                  <div className="px-4 py-2.5 bg-soft border-b border-line flex items-center justify-between gap-2 text-xs">
-                    <span className="font-bold text-ink">Nhật ký gọi AI</span>
-                    <span className="text-muted tabular-nums">
-                      API Thật (apithat.dev) · Hôm nay: {llmUsage?.used_today ?? 0}/
-                      {llmUsage?.daily_cap ?? 300} lượt
-                    </span>
-                  </div>
-
-                  <div className="max-h-36 overflow-y-auto divide-y divide-line text-xs tabular-nums">
-                    {(llmUsage?.recent_calls || []).length === 0 ? (
-                      <div className="px-4 py-3 text-muted text-center">
-                        Chưa ghi nhận lượt gọi AI nào trong phiên này.
-                      </div>
-                    ) : (
-                      (llmUsage.recent_calls as any[]).map((c: any) => {
-                        const ok = c.status === 'succeeded';
-                        const failed = c.status === 'failed' || c.status === 'timed_out';
-                        return (
-                          <div
-                            key={c.call_id}
-                            className="px-3.5 py-1.5 flex flex-wrap items-center justify-between gap-2 hover:bg-canvas"
-                          >
-                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                              <code className="text-muted shrink-0">#{c.call_id}</code>
-                              <span className="font-semibold text-ink shrink-0">
-                                {formatAiStageLabel(c.stage)}
-                              </span>
-                              {c.sample_no && (
-                                <span className="badge-neutral px-1.5 py-0.5 rounded text-[11px] font-semibold">
-                                  Mẫu {c.sample_no}/{c.samples_total || 3}
-                                </span>
-                              )}
-                              {Number(c.repair_round || 0) > 0 && (
-                                <span className="badge-medium px-1.5 py-0.5 rounded text-[11px] font-semibold">
-                                  Vòng sửa {c.repair_round}/2
-                                </span>
-                              )}
-                              {c.model && (
-                                <span className="text-muted shrink-0">· {c.model}</span>
-                              )}
-                              {c.draft_id && (
-                                <span className="text-muted truncate">
-                                  · Nháp #{c.draft_id}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              {c.latency_ms !== null && c.latency_ms !== undefined && (
-                                <span className="text-muted">{c.latency_ms} ms</span>
-                              )}
-                              <span
-                                title={c.error_alert || undefined}
-                                className={`px-1.5 py-0.5 rounded font-semibold ${
-                                  ok ? 'badge-easy' : failed ? 'badge-hard' : 'badge-info'
-                                }`}
-                              >
-                                {ok ? 'Hoàn tất' : failed ? c.error_alert || 'Lỗi' : 'Đang gọi'}
-                              </span>
-                            </div>
                           </div>
                         );
                       })
@@ -3540,61 +3424,6 @@ export default function AdminPortal({
               loadWeekly();
             }}
           />
-        </div>
-      )}
-
-      {/* =====================================================================
-          TAB 6: CẤU HÌNH
-      ===================================================================== */}
-      {activeTab === 'settings' && (
-        <div className="bg-surface border border-line rounded-xl overflow-hidden">
-          <div className="px-5 py-4 bg-soft border-b border-line">
-            <h3 className="text-base font-bold text-ink">
-              Tham số Cấu hình Hệ thống
-            </h3>
-          </div>
-          <div className="divide-y divide-line">
-            {settingsList.map((st: any) => (
-              <div
-                key={st.key}
-                className="p-4 flex flex-wrap items-center justify-between gap-3 text-sm"
-              >
-                <div>
-                  <code className="text-ink font-bold">{st.key}</code>
-                  {st.description && (
-                    <div className="text-xs text-muted mt-0.5">{st.description}</div>
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  <input
-                    value={settingEdits[st.key] ?? ''}
-                    disabled={st.mutable === false}
-                    onChange={(e) =>
-                      setSettingEdits((prev) => ({
-                        ...prev,
-                        [st.key]: e.target.value,
-                      }))
-                    }
-                    className="px-3.5 min-h-10 rounded-lg bg-canvas border border-line text-sm text-ink w-64 disabled:opacity-50"
-                  />
-                  {st.mutable === false ? (
-                    <span className="px-3 min-h-10 rounded-lg badge-neutral text-xs font-medium inline-flex items-center whitespace-nowrap">
-                      Cố định
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      data-solid-btn="true"
-                      onClick={() => handleUpdateSetting(st.key)}
-                      className="btn-primary px-4 min-h-10 rounded-lg text-sm font-semibold whitespace-nowrap"
-                    >
-                      Lưu
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
         </div>
       )}
     </div>

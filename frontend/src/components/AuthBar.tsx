@@ -8,6 +8,7 @@ import {
   Sun,
   Moon,
   LogOut,
+  Settings,
 } from 'lucide-react';
 import { useTheme } from './theme-provider';
 import {
@@ -17,7 +18,7 @@ import {
   extractApiError,
 } from '../lib/api';
 
-export type AppSection = 'workbench' | 'progress' | 'leaderboard' | 'admin';
+export type AppSection = 'workbench' | 'progress' | 'leaderboard' | 'admin' | 'settings';
 
 interface AuthBarProps {
   user: UserProfile | null;
@@ -165,6 +166,24 @@ export default function AuthBar({
           </div>
 
           <div className="flex items-center gap-2">
+            {user?.role === 'admin' && (
+              <Link
+                href="/settings"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onNavigateSection('settings');
+                }}
+                data-solid-btn={activeSection === 'settings' ? 'true' : undefined}
+                title="Cấu hình hệ thống (Chỉ Quản trị viên)"
+                className={`flex items-center gap-2 px-3 min-h-10 rounded-lg text-sm font-semibold whitespace-nowrap ${
+                  activeSection === 'settings' ? 'btn-primary' : 'btn-secondary'
+                }`}
+              >
+                <Settings className="w-4 h-4" />
+                <span className="hidden md:inline">Cấu hình</span>
+              </Link>
+            )}
+
             <button
               type="button"
               onClick={toggleTheme}

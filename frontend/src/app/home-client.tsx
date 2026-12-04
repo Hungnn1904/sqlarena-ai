@@ -8,6 +8,7 @@ import AuthBar, { AppSection } from '../components/AuthBar';
 import LearnerWorkbench from '../components/LearnerWorkbench';
 import { LearnerProgressView, LeaderboardView } from '../components/ProgressAndLeaderboard';
 import AdminPortal from '../components/AdminPortal';
+import AdminSettingsView from '../components/AdminSettingsView';
 import { UserProfile, getMe, loginUser, registerUser, extractApiError } from '../lib/api';
 
 const SECTION_PATHS: Record<AppSection, string> = {
@@ -15,10 +16,16 @@ const SECTION_PATHS: Record<AppSection, string> = {
   progress: '/progress',
   leaderboard: '/leaderboard',
   admin: '/admin',
+  settings: '/settings',
 };
+
+function isAdminOnlySection(sec: AppSection): boolean {
+  return sec === 'admin' || sec === 'settings';
+}
 
 function resolveSectionFromPath(pathname: string | null, fallback: AppSection): AppSection {
   if (!pathname) return fallback;
+  if (pathname.startsWith('/settings')) return 'settings';
   if (pathname.startsWith('/admin')) return 'admin';
   if (pathname.startsWith('/progress')) return 'progress';
   if (pathname.startsWith('/leaderboard')) return 'leaderboard';
@@ -54,7 +61,7 @@ export default function HomeClient({
         if (token) {
           const me = await getMe();
           setUser(me);
-          if (me.role !== 'admin' && resolveSectionFromPath(window.location.pathname, routeSection) === 'admin') {
+          if (me.role !== 'admin' && isAdminOnlySection(resolveSectionFromPath(window.location.pathname, routeSection))) {
             router.replace('/');
           }
         }
@@ -70,13 +77,13 @@ export default function HomeClient({
 
   // Enforce RBAC path guard whenever route or user changes
   useEffect(() => {
-    if (!booting && user && user.role !== 'admin' && activeSection === 'admin') {
+    if (!booting && user && user.role !== 'admin' && isAdminOnlySection(activeSection)) {
       router.replace('/');
     }
   }, [booting, user, activeSection, router]);
 
   const navigateSection = (section: AppSection) => {
-    if (section === 'admin' && user?.role !== 'admin') {
+    if (isAdminOnlySection(section) && user?.role !== 'admin') {
       router.push('/');
       return;
     }
@@ -92,9 +99,11 @@ export default function HomeClient({
     setAuthError(null);
 
     if (u.role === 'admin') {
-      // Admin retains all learner paths (/, /progress, /leaderboard) plus /admin
+      // Admin retains all learner paths (/, /progress, /leaderboard) plus /admin and /settings
       const dest =
-        activeSection === 'progress' || activeSection === 'leaderboard'
+        activeSection === 'progress' ||
+        activeSection === 'leaderboard' ||
+        activeSection === 'settings'
           ? SECTION_PATHS[activeSection]
           : '/admin';
       router.push(dest);
@@ -152,7 +161,7 @@ export default function HomeClient({
   };
 
   const effectiveSection: AppSection =
-    activeSection === 'admin' && user?.role !== 'admin' ? 'workbench' : activeSection;
+    isAdminOnlySection(activeSection) && user?.role !== 'admin' ? 'workbench' : activeSection;
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col relative z-10">
@@ -343,6 +352,9 @@ export default function HomeClient({
               {effectiveSection === 'leaderboard' && <LeaderboardView />}
               {effectiveSection === 'admin' && user.role === 'admin' && (
                 <AdminPortal isAdmin={true} />
+              )}
+              {effectiveSection === 'settings' && user.role === 'admin' && (
+                <AdminSettingsView isAdmin={true} />
               )}
             </motion.div>
           </AnimatePresence>

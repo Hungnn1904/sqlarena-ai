@@ -45,8 +45,8 @@
 | `POST` | `/api/v1/admin/generation-jobs` | `{ difficulty, skill_ids?, skill_quantities?, topic?, quantity?, auto_run? }` | Enqueues per-skill or pooled generation job(s) via `apithat.dev` (`202`) |
 | `GET` | `/api/v1/admin/generation-jobs` | `?status&page&page_size` | Paginated `draft.generation_jobs` with sanitized `error_message` & nested drafts |
 | `POST` | `/api/v1/admin/generation-jobs/run-worker` | — | Runs synchronous worker cycle until queue idle (`200`) |
-| `GET` | `/api/v1/admin/drafts` | `?status&job_id&difficulty&page&page_size` | Paginated `draft.question_drafts` enriched with `live_progress` (`step`, `total_steps`, `samples_done`, `samples_total`, `repair_round`, `error_alert`) |
-| `GET` | `/api/v1/admin/drafts/{draft_id}` | — | Full draft blueprint, `self_solve_runs`, `review_logs`, `traps`, `acceptance_dossier` (`verdict`, `originality`, `consensus`, `checklist`, `repair_and_traps`), `promoted_question` |
+| `GET` | `/api/v1/admin/drafts` | `?status&job_id&difficulty&page&page_size` | Paginated `draft.question_drafts` enriched with `live_progress` (`step`, `total_steps`, `progress_pct`, `detail_message`, `samples_done`, `samples_total`, `repair_round`, `error_alert`) |
+| `GET` | `/api/v1/admin/drafts/{draft_id}` | — | Full draft blueprint, `self_solve_runs`, `review_logs`, `traps`, `acceptance_dossier` (`verdict`, `originality` incl. `nearest_question`, `consensus`, `checklist`, `repair_and_traps`), `promoted_question` |
 | `POST` | `/api/v1/admin/drafts/{draft_id}/approve` | `{ selected_run_id?, custom_sql?, note? }` | Approves `needs_human`/`rejected` draft into unassigned `live.questions(ready)` pool |
 | `POST` | `/api/v1/admin/drafts/{draft_id}/return-needs-human` | `{ note? }` | Reverts `approved` draft back to `needs_human` and detaches from active Learner shelf |
 | `POST` | `/api/v1/admin/drafts/{draft_id}/reject` | `{ reason }` | Rejects `needs_human` or `approved` draft (detaching from Learner shelf if live) |

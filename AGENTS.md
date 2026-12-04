@@ -6,7 +6,7 @@
 - **Project**: `SQLArena AI` — Dual-Model PostgreSQL 17 Question Synthesis, Calibrated Verification, Group Publishing & Automated SQL Grading Platform (PTIT Capstone).
 - **Unified Entry & Path-Based RBAC Routing (`http://<HOST>:3000`)**:
   - **Single Login/Register Surface**: All users sign in or register from one unified view without needing `/admin` first; passwords verify strictly via `PBKDF2-HMAC-SHA256` in PostgreSQL.
-  - **Role-Scoped Paths**: `role=learner` accesses `/` (`Làm bài`), `/progress` (`Tiến độ`), `/leaderboard` (`Xếp hạng`) and is redirected away from `/admin`; `role=admin` retains `/`, `/progress`, `/leaderboard` **plus** `/admin` (`Quản trị`).
+  - **Role-Scoped Paths**: `role=learner` accesses `/` (`Làm bài`), `/progress` (`Tiến độ`), `/leaderboard` (`Xếp hạng`) and is redirected away from `/admin` and `/settings`; `role=admin` retains `/`, `/progress`, `/leaderboard` **plus** `/admin` (`Quản trị`) and top-right `/settings` (`Cấu hình`).
 - **AI Gateway**: `https://apithat.dev/v1` (`gpt-5.6-sol` / `gpt-6.1-terra` / `gpt-6-sol` auto-discovery & Secret-Blind Vault).
 
 ## 2. Exact Commands (Run Scoped — Never Guess)

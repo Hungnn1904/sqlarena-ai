@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy import Connection
 
 from ..db import q
+from . import nearest_match
 
 _LEGACY_MODEL_TOKENS = ("llama", "qwen", "deepseek", "ollama")
 
@@ -232,15 +233,28 @@ def attach_live_progress(conn: Connection, items: list[dict], samples_k_default:
             or (job.get("error_message") if job and job.get("status") == "failed" else None)
         )
 
+        eff_done = min(samples_done, samples_total) if samples_done else (samples_total if st == "approved" else 0)
+        is_run = st in ("pending", "reviewing") or running_call is not None
+        ladder = nearest_match.build_stage_ladder(
+            step,
+            st,
+            {
+                "is_running": is_run,
+                "samples_done": eff_done,
+                "samples_total": samples_total,
+                "active_sample": active_sample,
+                "repair_round": repair_round,
+            },
+        )
         enriched.append({
             **it,
             "live_progress": {
                 "step": step,
                 "total_steps": 5,
-                "step_label": "Đang chờ hàng đợi kiểm định..." if (st == "pending" and not running_call) else STEP_LABELS[step],
-                "is_running": st in ("pending", "reviewing") or running_call is not None,
+                "step_label": "Validator — Đang xếp hàng kiểm tra Schema & chống trùng..." if (st == "pending" and not running_call) else STEP_LABELS[step],
+                "is_running": is_run,
                 "active_sample": active_sample,
-                "samples_done": min(samples_done, samples_total) if samples_done else (samples_total if st == "approved" else 0),
+                "samples_done": eff_done,
                 "samples_total": samples_total,
                 "repair_round": repair_round,
                 "max_repair_rounds": 2,
@@ -248,6 +262,8 @@ def attach_live_progress(conn: Connection, items: list[dict], samples_k_default:
                 "latency_ms": total_latency_ms or None,
                 "elapsed_seconds": elapsed_sec,
                 "error_alert": err_alert,
+                "progress_pct": ladder["progress_pct"],
+                "detail_message": ladder["detail_message"],
             },
         })
     return enriched
@@ -308,13 +324,15 @@ def build_acceptance_dossier(
     else:
         reason_summary = "Cần Quản trị viên rà soát thủ công trước khi phê duyệt."
 
-    # Khối 2: Chỉ số độc bản & Chống trùng đề (validation_report.duplicate)
+    # Khối 2: Chỉ số độc bản & Chống trùng đề + Tra cứu câu gần giống nhất thực tế
     vr = validation_report if isinstance(validation_report, dict) else {}
     dup = vr.get("duplicate") if isinstance(vr.get("duplicate"), dict) else {}
-    sim_raw = float(dup.get("similarity") or 0.0)
-    sim_pct = round(max(0.0, min(100.0, sim_raw * 100.0)), 1)
-    orig_pct = round(max(0.0, 100.0 - sim_pct), 1)
-    nearest_id = dup.get("nearest_id") or dup.get("most_similar_id")
+    resolved_orig = nearest_match.resolve_nearest_question(conn, draft_row, dup)
+    sim_pct = resolved_orig["similarity_pct"]
+    orig_pct = resolved_orig["originality_pct"]
+    nearest_id = resolved_orig["nearest_id"]
+    nearest_question = resolved_orig["nearest_question"]
+    sim_raw = sim_pct / 100.0
     exact_dup = bool(dup.get("exact_duplicate", False))
     logic_dup = bool(dup.get("logic_duplicate", False))
     suspected_dup = bool(dup.get("suspected_duplicate", False) and (exact_dup or logic_dup or sim_raw >= 0.72 or "suspected_duplicate" in raw_reason_codes))
@@ -445,6 +463,7 @@ def build_acceptance_dossier(
             "similarity_pct": sim_pct,
             "originality_pct": orig_pct,
             "nearest_id": nearest_id,
+            "nearest_question": nearest_question,
             "exact_duplicate": exact_dup,
             "logic_duplicate": logic_dup,
             "suspected_duplicate": suspected_dup,
