@@ -78,13 +78,16 @@ def test_merged_env_set_runtime_gateway_key_status_and_load_config(tmp_path: Pat
             st_ok = eng.get_gateway_status()
             assert st_ok["valid"] is True
 
-        # Nhánh chịu lỗi OSError khi chmod / mkdir
+        # Nhánh chịu lỗi OSError khi chmod / mkdir + tự chuyển model cũ sang model sống & giữ nguyên auto-rotate
         with (
             patch("urllib.request.urlopen", return_value=_FakeHttpResp(models_json)),
             patch.object(eng.os, "chmod", side_effect=OSError("ro fs")),
             patch.object(Path, "mkdir", side_effect=OSError("ro dir")),
         ):
-            eng.set_runtime_gateway_key("sk-live-1234567890abcdef", preferred_model="gpt-6.1-terra", persist_env=True)
+            fb = eng.set_runtime_gateway_key("sk-live-1234567890abcdef", preferred_model="gpt-6.1-terra", persist_env=True)
+            assert fb["preferred_model"] == "gpt-5.6-sol"
+            ar = eng.set_runtime_gateway_key("sk-live-1234567890abcdef", preferred_model="auto-rotate", persist_env=False)
+            assert ar["preferred_model"] == "auto-rotate" and eng.get_gateway_status()["preferred_model"] == "auto-rotate"
 
         # get_gateway_status khi probe báo lỗi
         with patch.object(eng, "probe_apithat_key", side_effect=ValueError("expired key")):
@@ -226,6 +229,20 @@ def test_gateway_request_passthrough_tags_prompt_compaction_and_claude_messages(
     ):
         with pytest.raises(ValueError, match="Gateway apithat.dev error"):
             eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": "Write SQL", "format": {"properties": {"sql": {}}}})
+
+    # 4) Stale preferred_model ('gpt-5.6-sol') skipped automatically when key pool only exposes gpt-6.* models
+    sent_models: list[str] = []
+
+    def _capture_open(req, timeout=75):
+        sent_models.append(json.loads(req.data.decode("utf-8"))["model"])
+        return _FakeHttpResp(non_stream)
+
+    with (
+        patch.object(eng, "probe_apithat_key", return_value=["gpt-6.1-sol", "gpt-6-sol"]),
+        patch("urllib.request.urlopen", side_effect=_capture_open),
+    ):
+        eng.gateway_or_ollama_request({**cfg, "APITHAT_MODEL": "gpt-5.6-sol"}, "/api/generate", {"prompt": "SELECT 1"})
+    assert sent_models in (["gpt-6.1-sol"], ["gpt-6-sol"])
 
 
 def test_ledgered_request_concurrency_tags_bypass_and_timeout_vs_success():

@@ -53,7 +53,7 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       APITHAT_API_KEY: ${APITHAT_API_KEY:-}
       APITHAT_BASE_URL: ${APITHAT_BASE_URL:-https://apithat.dev/v1}
-      APITHAT_MODEL: ${APITHAT_MODEL:-gpt-5.6-sol}
+      APITHAT_MODEL: ${APITHAT_MODEL:-auto-rotate}
     ports:
       - "${BACKEND_HOST_PORT:-8000}:8000"
     volumes:
@@ -104,7 +104,7 @@ services:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       APITHAT_API_KEY: ${APITHAT_API_KEY:-}
       APITHAT_BASE_URL: ${APITHAT_BASE_URL:-https://apithat.dev/v1}
-      APITHAT_MODEL: ${APITHAT_MODEL:-gpt-5.6-sol}
+      APITHAT_MODEL: ${APITHAT_MODEL:-auto-rotate}
     volumes:
       - gateway_runtime:/workspace/.runtime
     healthcheck:

@@ -178,7 +178,7 @@ export default function AdminPortal({
   const [llmUsage, setLlmUsage] = useState<any>(null);
   const [gatewayStatus, setGatewayStatus] = useState<any>(null);
   const [gatewayKeyInput, setGatewayKeyInput] = useState('');
-  const [gatewayModelInput, setGatewayModelInput] = useState('gpt-5.6-sol');
+  const [gatewayModelInput, setGatewayModelInput] = useState('auto-rotate');
   const [savingGatewayKey, setSavingGatewayKey] = useState(false);
   const [showGatewayForm, setShowGatewayForm] = useState(false);
   const [jobDiff, setJobDiff] = useState(1);
@@ -581,7 +581,7 @@ export default function AdminPortal({
       const info = await saveAdminGatewayKey({
         api_key: trimmed,
         base_url: 'https://apithat.dev/v1',
-        preferred_model: gatewayModelInput.trim() || 'gpt-5.6-sol',
+        preferred_model: gatewayModelInput.trim() || 'auto-rotate',
         persist_env: true,
       });
       setGatewayStatus(info);
@@ -1721,20 +1721,23 @@ export default function AdminPortal({
                   onChange={(e) => setGatewayModelInput(e.target.value)}
                   className="w-full px-3 min-h-10 rounded-lg bg-canvas border border-line text-sm text-ink"
                 >
+                  <option value="auto-rotate">Tự động xoay vòng (auto-rotate)</option>
                   {(gatewayStatus?.available_models?.length
                     ? gatewayStatus.available_models
                     : gatewayStatus?.rotation_pool || [
-                        'gpt-5.6-sol',
                         'gpt-6.1-terra',
                         'gpt-6-sol',
                         'gpt-6-astra',
+                        'gpt-6.1-sol',
                         'claude-sonnet-5-5',
                       ]
-                  ).map((m: string) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
+                  )
+                    .filter((m: string) => m !== 'auto-rotate')
+                    .map((m: string) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
                 </select>
               </div>
               <div className="md:col-span-3">

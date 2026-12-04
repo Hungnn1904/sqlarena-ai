@@ -129,6 +129,13 @@ def probe_apithat_key(api_key: str, base_url: str = "https://apithat.dev/v1") ->
     return list(final_models)
 
 
+def _resolve_preferred_model(pref: str | None, models: list[str]) -> str:
+    req = (pref or "").strip()
+    if req and (req == "auto-rotate" or req in models or req.startswith("claude-")):
+        return req
+    return models[0] if models else (req or _GATEWAY_ROTATION_POOL[0])
+
+
 def set_runtime_gateway_key(
     api_key: str,
     base_url: str = "https://apithat.dev/v1",
@@ -137,7 +144,7 @@ def set_runtime_gateway_key(
 ) -> dict:
     models = probe_apithat_key(api_key, base_url)
     norm_base = _normalize_apithat_base(base_url)
-    chosen_model = (preferred_model or "").strip() or models[0]
+    chosen_model = _resolve_preferred_model(preferred_model, models)
     _runtime_gateway_override["APITHAT_API_KEY"] = api_key.strip()
     _runtime_gateway_override["APITHAT_BASE_URL"] = norm_base
     _runtime_gateway_override["APITHAT_MODEL"] = chosen_model
@@ -213,13 +220,14 @@ def get_gateway_status() -> dict:
         }
     try:
         models = probe_apithat_key(key, base_url)
+        eff_pref = _resolve_preferred_model(pref_model, models)
         return {
             "configured": True,
             "valid": True,
             "provider": "apithat.dev",
             "masked_key": _mask_secret(key),
             "base_url": base_url,
-            "preferred_model": pref_model,
+            "preferred_model": eff_pref,
             "available_models": models[:16],
             "rotation_pool": list(_GATEWAY_ROTATION_POOL),
         }
@@ -358,8 +366,10 @@ def gateway_or_ollama_request(config: dict, path: str, body: dict | None = None)
             prompt = (
                 "Audit candidate_sql ONLY against explicit requirements in question_lines. "
                 "Ignore SQL column alias naming differences unless explicit_output_columns_in_question is non-empty. "
+                "Standard INNER JOIN on foreign_keys is VALID unless question_lines explicitly asks to keep unmatched/zero/NULL rows "
+                "(e.g. 'kể cả', 'bao gồm cả', 'chưa có', 'không có', 'NULL'). Never invent unstated nullable FK, tie-breaker, or rounding rules. "
                 "Return JSON with verdict ('pass' when candidate_sql faithfully computes the answer, 'needs_human' only on a genuine logic defect), "
-                "issues ([] for pass), and checks (5 items with status='pass' and requirement matching the 5 required labels).\nINPUT:\n"
+                "issues ([] for pass; concise Vietnamese if non-empty), and checks (5 items with status='pass' and requirement matching the 5 required labels).\nINPUT:\n"
                 + json.dumps(compact_audit, ensure_ascii=False)
             )
         except Exception:
@@ -386,17 +396,23 @@ def gateway_or_ollama_request(config: dict, path: str, body: dict | None = None)
     else:
         sys_prompt = "Return ONLY valid JSON without markdown code fences."
 
+    discovered_all: list[str] = []
     try:
-        active_pool = probe_apithat_key(api_key, base_url)[:6] or list(_GATEWAY_ROTATION_POOL)
+        discovered_all = probe_apithat_key(api_key, base_url)
+        active_pool = discovered_all[:6] or list(_GATEWAY_ROTATION_POOL)
     except Exception:
         active_pool = list(_GATEWAY_ROTATION_POOL)
+    probed_ok = bool(discovered_all)
     global _rr_index
     with _rr_lock:
         start = _rr_index % len(active_pool)
         _rr_index = (_rr_index + 1) % len(active_pool)
     rotated = [active_pool[(start + i) % len(active_pool)] for i in range(len(active_pool))]
     req_model = str(_runtime_gateway_override.get("APITHAT_MODEL") or config.get("APITHAT_MODEL") or (body or {}).get("model") or "").strip()
-    if req_model in ("", "auto-rotate", "llama3", "qwen2.5-coder:7b"):
+    if (
+        req_model in ("", "auto-rotate", "llama3", "qwen2.5-coder:7b")
+        or (probed_ok and req_model not in discovered_all and not req_model.startswith("claude-"))
+    ):
         candidates = rotated
     else:
         candidates = [req_model] + [m for m in rotated if m != req_model]

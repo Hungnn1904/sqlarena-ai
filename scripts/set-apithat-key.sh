@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-MODEL_CHOICE="${1:-gpt-5.6-sol}"
+MODEL_CHOICE="${1:-auto-rotate}"
 BASE_URL="${APITHAT_BASE_URL:-https://apithat.dev/v1}"
 
 printf "🔑 Dán APITHAT_API_KEY lấy từ https://apithat.dev/keys (ký tự được ẩn bảo mật): "
