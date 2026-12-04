@@ -24,60 +24,60 @@ export const PIPELINE_STAGE_CATALOG: StageCatalogEntry[] = [
   {
     id: 1,
     short: '1. Model A',
-    full: 'Model A — Tổng hợp đề bài & Chữ ký logic',
+    full: 'Model A — Sinh đề bài & Xác định cột đầu ra',
     summary:
-      'Model A chọn miền nghiệp vụ trên enterprise_db, đối chiếu các đề nguồn để tránh lặp ý tưởng và sinh đề bài tiếng Việt kèm cấu trúc Blueprint JSON.',
+      'Model A nhận lược đồ bảng, kỹ năng mục tiêu và các câu hỏi tham khảo để sinh đề bài tiếng Việt cùng danh sách cột đầu ra.',
     substeps: [
-      { code: '1.1', label: 'Nạp lược đồ bảng, cột vật lý & đồ thị khóa ngoại miền nghiệp vụ' },
-      { code: '1.2', label: 'Khóa kỹ năng mục tiêu (S1–S6), độ khó & danh sách đề cần tránh trùng' },
-      { code: '1.3', label: 'Sinh đề bài tiếng Việt, cột đầu ra tường minh & chữ ký logic JSON' },
+      { code: '1.1', label: 'Nhận lược đồ bảng, cột và quan hệ khóa chính–khóa ngoại' },
+      { code: '1.2', label: 'Nhận kỹ năng mục tiêu (S1–S6), độ khó và các câu hỏi tham khảo tương ứng' },
+      { code: '1.3', label: 'Sinh đề bài tiếng Việt và xác định các cột đầu ra' },
     ],
   },
   {
     id: 2,
     short: '2. Validator',
-    full: 'Validator — Kiểm tra Schema, Luật độ khó & Chống trùng',
+    full: 'Validator — Kiểm tra cấu trúc bảng & Phát hiện trùng đề',
     summary:
-      'Bộ gác cổng tĩnh kiểm tra tính liên thông khóa ngoại giữa các bảng, xác thực tên cột vật lý và tính độ tương đồng TF-IDF với ngân hàng đề.',
+      'Kiểm tra các bảng được chọn có liên kết hợp lệ, đối chiếu tên bảng/cột trên cơ sở dữ liệu và phát hiện câu hỏi gần giống.',
     substeps: [
-      { code: '2.1', label: 'Kiểm tra tính liên thông đồ thị khóa ngoại (BFS) & trần số bảng' },
-      { code: '2.2', label: 'Đối chiếu sự tồn tại của bảng và cột bắt buộc trên enterprise_db' },
-      { code: '2.3', label: 'Quét vector TF-IDF & chữ ký logic để phát hiện câu hỏi gần giống' },
+      { code: '2.1', label: 'Kiểm tra các bảng có liên kết hợp lệ và không vượt quá giới hạn' },
+      { code: '2.2', label: 'Đối chiếu sự tồn tại của bảng và cột bắt buộc trên cơ sở dữ liệu' },
+      { code: '2.3', label: 'Phát hiện câu hỏi gần giống' },
     ],
   },
   {
     id: 3,
     short: '3. Model B',
-    full: 'Model B — Giải mù độc lập & Thực thi Sandbox',
+    full: 'Model B — Giải độc lập & Thực thi thử trên PostgreSQL',
     summary:
-      'Model B nhận riêng đề bài tiếng Việt (ẩn hoàn toàn gợi ý gốc), sinh nhiều mẫu SQL độc lập, quét AST chỉ-đọc và chạy thật trên PostgreSQL 17.',
+      'Model B nhận đề bài và quy tắc truy vấn chỉ đọc, sinh độc lập các lời giải SQL và thực thi thử trực tiếp trên PostgreSQL.',
     substeps: [
-      { code: '3.1', label: 'Ẩn gợi ý gốc, đóng gói hợp đồng đề bài & luật truy vấn chỉ-đọc' },
+      { code: '3.1', label: 'Nhận đề bài và quy tắc tạo truy vấn chỉ đọc' },
       { code: '3.2', label: 'Sinh độc lập các mẫu lời giải SQL (Mẫu 1/3 → Mẫu 2/3 → Mẫu 3/3)' },
-      { code: '3.3', label: 'Phân tích cây cú pháp AST chặn lệnh ghi/xóa & chạy trên PostgreSQL 17' },
+      { code: '3.3', label: 'Kiểm tra câu SQL hợp lệ và thực thi thử trên PostgreSQL' },
     ],
   },
   {
     id: 4,
     short: '4. Đồng thuận',
-    full: 'Đồng thuận — Đối chiếu kết quả & Sinh Test Case',
+    full: 'Đồng thuận — So sánh kết quả & Tạo Test Case',
     summary:
-      'Chuẩn hóa kiểu dữ liệu Decimal/thời gian, so khớp mã băm kết quả giữa các mẫu giải của Model B và đóng gói bộ Test Case chấm điểm.',
+      'Chuẩn hóa dữ liệu đầu ra, so sánh kết quả giữa các lời giải của Model B và tạo bộ Test Case chấm điểm.',
     substeps: [
-      { code: '4.1', label: 'Chuẩn hóa kiểu số, ngày giờ & quy tắc so khớp thứ tự dòng' },
-      { code: '4.2', label: 'So khớp mã băm kết quả (SHA-256) tính tỷ lệ đồng thuận giữa các mẫu' },
-      { code: '4.3', label: 'Tạo bộ Test Case chuẩn & sinh biến thể Test Case biên ẩn' },
+      { code: '4.1', label: 'Chuẩn hóa kiểu số, ngày giờ và quy tắc so khớp thứ tự dòng' },
+      { code: '4.2', label: 'So sánh kết quả giữa các lời giải' },
+      { code: '4.3', label: 'Tạo bộ Test Case chuẩn và Test Case kiểm tra trường hợp biên' },
     ],
   },
   {
     id: 5,
     short: '5. Kiểm toán',
-    full: 'Kiểm toán — Thẩm định ngữ nghĩa & Chốt trạng thái',
+    full: 'Kiểm toán — Thẩm định ngữ nghĩa & Tổng hợp kết quả',
     summary:
-      'Kiểm toán viên (Auditor) đối chiếu 6 tiêu chí ngữ nghĩa với yêu cầu tường minh của đề bài để tự động phê duyệt hoặc chuyển Giảng viên rà soát.',
+      'Đối chiếu các tiêu chí ngữ nghĩa với yêu cầu đề bài, tổng hợp kết quả kiểm duyệt để tự động phê duyệt hoặc chuyển Giảng viên rà soát.',
     substeps: [
-      { code: '5.1', label: 'Đối chiếu 6 tiêu chí ngữ nghĩa (cột đầu ra, điều kiện lọc, JOIN, NULL, ORDER BY)' },
-      { code: '5.2', label: 'Tổng hợp Hồ sơ nghiệm thu kỹ thuật 5 khối kèm bẫy nghiệp vụ' },
+      { code: '5.1', label: 'Đối chiếu các tiêu chí ngữ nghĩa (cột đầu ra, điều kiện lọc, JOIN, NULL, ORDER BY)' },
+      { code: '5.2', label: 'Tổng hợp kết quả kiểm duyệt' },
       { code: '5.3', label: 'Chốt trạng thái: nâng lên kho Đã duyệt hoặc chuyển sang Cần duyệt' },
     ],
   },

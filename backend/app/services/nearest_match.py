@@ -138,22 +138,22 @@ def build_stage_ladder(step: int, status: str, meta: dict) -> dict:
         pct = 92
 
     if not is_running and status == "approved":
-        detail = f"Đã hoàn tất 5/5 chặng kiểm định: {s_total}/{s_total} mẫu giải Model B đồng thuận kết quả trên PostgreSQL 17 và vượt qua Kiểm toán viên."
+        detail = f"Đã hoàn tất 5/5 chặng kiểm duyệt: {s_total}/{s_total} lời giải của Model B cho kết quả thống nhất trên PostgreSQL và đạt toàn bộ tiêu chí kiểm toán."
     elif not is_running and status == "needs_human":
-        detail = "Đã chạy xong 5 chặng tự động; hệ thống phát hiện điểm cần Giảng viên rà soát thủ công trong Hồ sơ nghiệm thu trước khi duyệt."
+        detail = "Đã hoàn tất 5 chặng tự động; hệ thống ghi nhận điểm cần Giảng viên xem xét thêm trước khi duyệt."
     elif not is_running and status == "rejected":
-        detail = "Bản nháp đã bị từ chối đưa lên kệ chính thức."
+        detail = "Bản nháp đã bị từ chối đưa vào ngân hàng đề chính thức."
     elif step <= 1:
-        detail = "Model A đang nạp lược đồ bảng/khóa ngoại miền nghiệp vụ, chọn đề nguồn đối chứng và tổng hợp đề bài tiếng Việt kèm Blueprint JSON."
+        detail = "Model A đang nhận lược đồ bảng, kỹ năng mục tiêu và các câu hỏi tham khảo để sinh đề bài tiếng Việt cùng các cột đầu ra."
     elif step == 2:
-        detail = "Validator đang kiểm tra liên thông khóa ngoại, xác thực bảng/cột vật lý trên enterprise_db và quét độ tương đồng TF-IDF chống trùng đề."
+        detail = "Validator đang kiểm tra liên kết hợp lệ giữa các bảng, đối chiếu cột bắt buộc và phát hiện câu hỏi gần giống."
     elif step == 3:
         cur_lbl = f"Mẫu {act_s}/{s_total}" if act_s else f"{s_done}/{s_total} mẫu"
         rep_txt = f" (đang tự sửa SQL vòng {rep}/2)" if rep > 0 else ""
-        detail = f"Model B đang giải mù độc lập ({cur_lbl}){rep_txt}: ẩn toàn bộ gợi ý gốc, kiểm tra cây cú pháp AST chỉ-đọc và chạy thật trên PostgreSQL 17 Sandbox."
+        detail = f"Model B đang giải độc lập ({cur_lbl}){rep_txt}: nhận đề bài cùng quy tắc chỉ đọc, kiểm tra câu SQL hợp lệ và thực thi thử trên PostgreSQL."
     elif step == 4:
-        detail = f"Đang chuẩn hóa kiểu số/thời gian, so khớp mã băm kết quả giữa {s_done}/{s_total} mẫu giải Model B và sinh bộ Test Case biên ẩn."
+        detail = f"Đang chuẩn hóa dữ liệu, so sánh kết quả giữa {s_done}/{s_total} lời giải của Model B và tạo bộ Test Case chấm điểm."
     else:
-        detail = "Kiểm toán viên (Auditor) đang rà soát 6 tiêu chí ngữ nghĩa (tên cột, điều kiện lọc, JOIN 1-N, NULL, ORDER BY) để chốt trạng thái câu hỏi."
+        detail = "Khâu Kiểm toán đang đối chiếu các tiêu chí ngữ nghĩa với đề bài và tổng hợp kết quả kiểm duyệt."
 
     return {"progress_pct": pct, "detail_message": detail}

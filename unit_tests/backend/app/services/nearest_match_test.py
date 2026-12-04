@@ -128,4 +128,8 @@ def test_build_stage_ladder_all_steps_and_terminal_statuses():
     assert s4["progress_pct"] == 78 and "3/3" in s4["detail_message"]
 
     s5 = nm.build_stage_ladder(5, "reviewing", {"is_running": True})
-    assert s5["progress_pct"] == 92 and "Auditor" in s5["detail_message"]
+    assert s5["progress_pct"] == 92 and "Kiểm toán" in s5["detail_message"]
+
+    for msg in (s1["detail_message"], s2["detail_message"], s3["detail_message"], s4["detail_message"]):
+        for jargon in ("Blueprint JSON", "TF-IDF", "cây cú pháp AST", "mã băm"):
+            assert jargon not in msg

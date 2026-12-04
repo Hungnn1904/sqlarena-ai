@@ -32,11 +32,11 @@ REASON_EXPLANATIONS: dict[str, str] = {
 }
 
 STEP_LABELS: dict[int, str] = {
-    1: "Model A — Sinh đề bài & Chữ ký logic",
-    2: "Validator — Kiểm tra Schema, Luật độ khó & Trùng đề",
-    3: "Model B — Giải đề độc lập (Blind Solving)",
-    4: "Thực thi PostgreSQL & Kiểm tra đồng thuận",
-    5: "Kiểm toán ngữ nghĩa & Chốt Test Cases",
+    1: "Model A — Sinh đề bài & Xác định cột đầu ra",
+    2: "Validator — Kiểm tra liên kết bảng & Phát hiện trùng đề",
+    3: "Model B — Giải độc lập & Thực thi thử trên PostgreSQL",
+    4: "Đồng thuận — So sánh kết quả giữa các lời giải",
+    5: "Kiểm toán — Thẩm định ngữ nghĩa & Tổng hợp kết quả",
 }
 
 
