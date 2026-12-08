@@ -32,9 +32,9 @@ REASON_EXPLANATIONS: dict[str, str] = {
 }
 
 STEP_LABELS: dict[int, str] = {
-    1: "Model A — Sinh đề bài & Xác định cột đầu ra",
+    1: "Model sinh đề — Sinh đề bài & Xác định cột đầu ra",
     2: "Validator — Kiểm tra liên kết bảng & Phát hiện trùng đề",
-    3: "Model B — Giải độc lập & Thực thi thử trên PostgreSQL",
+    3: "Model duyệt đề — Giải độc lập & Thực thi thử trên PostgreSQL",
     4: "Đồng thuận — So sánh kết quả giữa các lời giải",
     5: "Kiểm toán — Thẩm định ngữ nghĩa & Tổng hợp kết quả",
 }
@@ -225,7 +225,7 @@ def attach_live_progress(conn: Connection, items: list[dict], samples_k_default:
             if running_call
             else (calls[-1]["model"] if calls else it.get("gen_model"))
         )
-        fallback_role = "Model A" if step <= 2 else ("Auditor" if step == 5 and audit_calls else "Model B")
+        fallback_role = "Model sinh đề" if step <= 2 else ("Auditor" if step == 5 and audit_calls else "Model duyệt đề")
         active_model = clean_model_name(raw_model, fallback_role)
 
         err_alert = format_error_alert(

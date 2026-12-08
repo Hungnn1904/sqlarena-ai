@@ -27,6 +27,12 @@ def get_me(user: dict = Depends(current_user)):
         return auth_svc.get_profile(conn, user["user_id"])
 
 
+@router.post("/auth/refresh")
+def refresh_auth_token(user: dict = Depends(current_user)):
+    with begin() as conn:
+        return auth_svc.refresh_session(conn, user["user_id"])
+
+
 @router.put("/auth/me")
 def update_me(body: ProfileUpdateBody, user: dict = Depends(current_user)):
     with begin() as conn:

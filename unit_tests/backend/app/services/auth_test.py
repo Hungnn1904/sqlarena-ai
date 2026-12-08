@@ -104,6 +104,12 @@ def test_login_handles_invalid_locked_and_active_accounts():
     assert res["user"]["user_id"] == 8
     assert res["user"]["stats"]["accuracy_percent"] == 0
 
+    with patch.object(auth, "q1", side_effect=[prof_row, None]):
+        refreshed = auth.refresh_session(object(), 8)
+    assert refreshed["token_type"] == "bearer"
+    assert refreshed["access_token"]
+    assert refreshed["user"]["user_id"] == 8
+
 
 def test_get_profile_not_found_update_profile_and_change_password():
     with patch.object(auth, "q1", return_value=None):

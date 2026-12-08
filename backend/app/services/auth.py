@@ -57,7 +57,7 @@ def register(conn: Connection, email: str, username: str, password: str, display
         d=(display_name or username_clean).strip(),
     )
     user = get_profile(conn, row["user_id"])
-    token = make_token(user["user_id"], minutes=30)
+    token = make_token(user["user_id"])
     return {"access_token": token, "token_type": "bearer", "user": user}
 
 
@@ -78,7 +78,13 @@ def login(conn: Connection, identifier: str, password: str) -> dict:
         raise ApiError(403, "ACCOUNT_LOCKED", "Tài khoản đã bị khóa")
     ex(conn, "UPDATE live.users SET last_login_at=now() WHERE user_id=:i", i=row["user_id"])
     user = get_profile(conn, row["user_id"])
-    token = make_token(user["user_id"], minutes=30)
+    token = make_token(user["user_id"])
+    return {"access_token": token, "token_type": "bearer", "user": user}
+
+
+def refresh_session(conn: Connection, user_id: int) -> dict:
+    user = get_profile(conn, user_id)
+    token = make_token(user["user_id"])
     return {"access_token": token, "token_type": "bearer", "user": user}
 
 

@@ -16,11 +16,12 @@ from .errors import ApiError
 _bearer = HTTPBearer(auto_error=False)
 
 
-def make_token(user_id: int, minutes: int = 15) -> str:
-    """Tạo access token (dùng cho test/dev; production do module Auth cấp)."""
+def make_token(user_id: int, minutes: int | None = None) -> str:
+    """Tạo access token (mặc định theo `jwt_expire_minutes` phiên dài hạn; quyền & trạng thái khóa luôn kiểm tra lại từ DB mỗi request)."""
     s = get_settings()
+    ttl_minutes = max(1, int(s.jwt_expire_minutes if minutes is None else minutes))
     now = datetime.now(timezone.utc)
-    return jwt.encode({"sub": str(user_id), "iat": now, "exp": now + timedelta(minutes=min(minutes, 30))},
+    return jwt.encode({"sub": str(user_id), "iat": now, "exp": now + timedelta(minutes=ttl_minutes)},
                       s.jwt_secret, algorithm=s.jwt_algorithm)
 
 

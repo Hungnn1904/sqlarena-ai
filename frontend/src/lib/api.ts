@@ -80,6 +80,14 @@ export const registerUser = (data: {
 
 export const getMe = () => api.get<UserProfile>('/api/v1/auth/me').then((r) => r.data);
 
+export const refreshAuthSession = () =>
+  api.post<AuthResponse>('/api/v1/auth/refresh').then((r) => r.data);
+
+export const isAuthTerminalError = (e: any): boolean => {
+  const st = Number(e?.response?.status ?? 0);
+  return st === 401 || st === 403;
+};
+
 export const updateProfile = (data: { display_name?: string; bio?: string; avatar_url?: string }) =>
   api.put<UserProfile>('/api/v1/auth/me', data).then((r) => r.data);
 
@@ -97,6 +105,8 @@ export const getWeeklyQuestions = (params?: {
   skill_id?: number;
   solved?: boolean;
   q?: string;
+  page?: number;
+  page_size?: number;
 }) => api.get('/api/v1/weekly/current/questions', { params }).then((r) => r.data);
 
 export const getQuestionDetail = (questionId: number) =>

@@ -23,13 +23,18 @@ def _creds(token: str) -> HTTPAuthorizationCredentials:
     return HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
 
 
-def test_make_token_caps_ttl_at_30_minutes():
+def test_make_token_uses_long_lived_default_and_respects_custom_minutes():
     s = get_settings()
-    tok = security.make_token(user_id=42, minutes=180)
-    claims = jwt.decode(tok, s.jwt_secret, algorithms=[s.jwt_algorithm])
-    assert claims["sub"] == "42"
+    assert s.jwt_expire_minutes >= 60 * 24 * 7
+    default_tok = security.make_token(user_id=42)
+    default_claims = jwt.decode(default_tok, s.jwt_secret, algorithms=[s.jwt_algorithm])
+    assert default_claims["sub"] == "42"
+    assert (default_claims["exp"] - default_claims["iat"]) >= s.jwt_expire_minutes * 60 - 10
+
+    custom_tok = security.make_token(user_id=42, minutes=180)
+    claims = jwt.decode(custom_tok, s.jwt_secret, algorithms=[s.jwt_algorithm])
     ttl_seconds = claims["exp"] - claims["iat"]
-    assert 1790 <= ttl_seconds <= 1800
+    assert 180 * 60 - 10 <= ttl_seconds <= 180 * 60 + 5
 
 
 def test_current_user_rejects_missing_expired_tampered_or_non_integer_tokens():

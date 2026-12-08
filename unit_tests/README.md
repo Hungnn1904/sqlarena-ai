@@ -59,7 +59,8 @@
 | `frontend/src/lib/api.ts` | `unit_tests/frontend/src/lib/api_test.ts` | **100%** | Chuẩn hóa `NEXT_PUBLIC_API_URL` & cổng `8000` dev, interceptor gắn `Bearer token`, dịch lỗi mạng và toàn bộ hàm gọi API Learner/Admin. |
 | `frontend/src/lib/search.ts` | `unit_tests/frontend/src/lib/search_test.ts` | **100%** | Bỏ dấu tiếng Việt (`đ/Đ`), khớp tiền tố từ cho từ khóa ngắn `1–2` ký tự (`'de'` khớp `'Dễ'`, loại `'orders'`) và khớp chuỗi con số. |
 | `frontend/src/lib/utils.ts` | `unit_tests/frontend/src/lib/utils_test.ts` | **100%** | Hàm `cn()` hợp nhất class điều kiện `clsx` và khử xung đột utility class Tailwind (`twMerge`). |
-| `frontend/src/components/PipelineStageLadder.tsx` | `unit_tests/frontend/src/components/PipelineStageLadder_test.ts` | **100%** | Kiểm định toàn bộ danh mục `5` chặng / `15` bước con (`PIPELINE_STAGE_CATALOG`) hiển thị tiếng Việt tự nhiên, không rò thuật ngữ nội bộ. |
+| `frontend/src/lib/view-transition.ts` | `unit_tests/frontend/src/lib/view-transition_test.ts` | **100%** | Độ trễ chuyển màn tối thiểu `0.5s` (`0s -> 500ms`, `>= 500ms -> +0ms`), nạp đủ mọi trang không giới hạn `100` câu, thống kê tab lọc nháp và chuẩn hóa nhãn `Model sinh đề`/`Model duyệt đề`. |
+| `frontend/src/components/PipelineStageLadder.tsx` | `unit_tests/frontend/src/components/PipelineStageLadder_test.ts` | **100%** | Kiểm định danh mục `5` chặng / `15` bước con (`PIPELINE_STAGE_CATALOG`) hiển thị tiếng Việt tự nhiên cùng tên `Model sinh đề` & `Model duyệt đề`. |
 
 ---
 

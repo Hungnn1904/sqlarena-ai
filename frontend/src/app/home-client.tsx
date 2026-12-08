@@ -9,7 +9,26 @@ import LearnerWorkbench from '../components/LearnerWorkbench';
 import { LearnerProgressView, LeaderboardView } from '../components/ProgressAndLeaderboard';
 import AdminPortal from '../components/AdminPortal';
 import AdminSettingsView from '../components/AdminSettingsView';
-import { UserProfile, getMe, loginUser, registerUser, extractApiError } from '../lib/api';
+import { useViewTransition } from '../components/ViewTransitionProvider';
+import {
+  UserProfile,
+  getMe,
+  refreshAuthSession,
+  isAuthTerminalError,
+  loginUser,
+  registerUser,
+  extractApiError,
+} from '../lib/api';
+
+const USER_CACHE_KEY = 'sqlarena_user_cache';
+
+const SECTION_LABELS: Record<AppSection, string> = {
+  workbench: 'Làm bài',
+  progress: 'Tiến độ',
+  leaderboard: 'Xếp hạng',
+  admin: 'Quản trị',
+  settings: 'Cấu hình',
+};
 
 const SECTION_PATHS: Record<AppSection, string> = {
   workbench: '/',
@@ -39,6 +58,7 @@ export default function HomeClient({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { startViewTransition } = useViewTransition();
   const activeSection = resolveSectionFromPath(pathname, routeSection);
 
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -55,25 +75,94 @@ export default function HomeClient({
   const [authError, setAuthError] = useState<string | null>(null);
 
   useEffect(() => {
+    const persistProfile = (u: UserProfile) => {
+      try {
+        window.localStorage.setItem(USER_CACHE_KEY, JSON.stringify(u));
+      } catch {}
+    };
+
     const initAuth = async () => {
       try {
         const token = window.localStorage.getItem('sqlarena_token');
         if (token) {
-          const me = await getMe();
+          let me: UserProfile;
+          try {
+            const refreshed = await refreshAuthSession();
+            if (refreshed?.access_token) {
+              window.localStorage.setItem('sqlarena_token', refreshed.access_token);
+            }
+            me = refreshed.user;
+          } catch (refreshErr: any) {
+            if (isAuthTerminalError(refreshErr)) {
+              throw refreshErr;
+            }
+            me = await getMe();
+          }
+          persistProfile(me);
           setUser(me);
-          if (me.role !== 'admin' && isAdminOnlySection(resolveSectionFromPath(window.location.pathname, routeSection))) {
+          if (
+            me.role !== 'admin' &&
+            isAdminOnlySection(resolveSectionFromPath(window.location.pathname, routeSection))
+          ) {
             router.replace('/');
           }
         }
-      } catch {
-        window.localStorage.removeItem('sqlarena_token');
-        setUser(null);
+      } catch (err: any) {
+        if (isAuthTerminalError(err)) {
+          window.localStorage.removeItem('sqlarena_token');
+          window.localStorage.removeItem(USER_CACHE_KEY);
+          setUser(null);
+        } else {
+          try {
+            const cached = window.localStorage.getItem(USER_CACHE_KEY);
+            if (cached) {
+              setUser(JSON.parse(cached));
+            }
+          } catch {}
+        }
       } finally {
         setBooting(false);
       }
     };
     initAuth();
   }, [routeSection, router]);
+
+  // Sliding background session renewal so active tabs never get logged out after idle periods
+  useEffect(() => {
+    if (!user) return;
+    const renewSilently = async () => {
+      const token = window.localStorage.getItem('sqlarena_token');
+      if (!token) return;
+      try {
+        const refreshed = await refreshAuthSession();
+        if (refreshed?.access_token) {
+          window.localStorage.setItem('sqlarena_token', refreshed.access_token);
+        }
+        if (refreshed?.user) {
+          window.localStorage.setItem(USER_CACHE_KEY, JSON.stringify(refreshed.user));
+          setUser(refreshed.user);
+        }
+      } catch (err: any) {
+        if (isAuthTerminalError(err)) {
+          window.localStorage.removeItem('sqlarena_token');
+          window.localStorage.removeItem(USER_CACHE_KEY);
+          setUser(null);
+        }
+      }
+    };
+
+    const intervalId = window.setInterval(renewSilently, 15 * 60 * 1000);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        renewSilently();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [user?.user_id]);
 
   // Enforce RBAC path guard whenever route or user changes
   useEffect(() => {
@@ -84,45 +173,58 @@ export default function HomeClient({
 
   const navigateSection = (section: AppSection) => {
     if (isAdminOnlySection(section) && user?.role !== 'admin') {
-      router.push('/');
+      void startViewTransition(SECTION_LABELS.workbench, () => {
+        router.push('/');
+      });
       return;
     }
     const targetPath = SECTION_PATHS[section] || '/';
     if (pathname !== targetPath) {
-      router.push(targetPath);
+      void startViewTransition(SECTION_LABELS[section] || 'giao diện', () => {
+        router.push(targetPath);
+      });
     }
   };
 
   const handleAuthSuccess = (token: string, u: UserProfile) => {
     window.localStorage.setItem('sqlarena_token', token);
+    try {
+      window.localStorage.setItem(USER_CACHE_KEY, JSON.stringify(u));
+    } catch {}
     setUser(u);
     setAuthError(null);
 
     if (u.role === 'admin') {
-      // Admin retains all learner paths (/, /progress, /leaderboard) plus /admin and /settings
       const dest =
         activeSection === 'progress' ||
         activeSection === 'leaderboard' ||
         activeSection === 'settings'
           ? SECTION_PATHS[activeSection]
           : '/admin';
-      router.push(dest);
+      void startViewTransition('Quản trị', () => {
+        router.push(dest);
+      });
     } else {
       const dest =
         activeSection === 'progress' || activeSection === 'leaderboard'
           ? SECTION_PATHS[activeSection]
           : '/';
-      router.push(dest);
+      void startViewTransition('Làm bài', () => {
+        router.push(dest);
+      });
     }
   };
 
   const handleLogout = () => {
-    window.localStorage.removeItem('sqlarena_token');
-    setUser(null);
-    setPassword('');
-    if (pathname !== '/') {
-      router.replace('/');
-    }
+    void startViewTransition('Đăng nhập', () => {
+      window.localStorage.removeItem('sqlarena_token');
+      window.localStorage.removeItem(USER_CACHE_KEY);
+      setUser(null);
+      setPassword('');
+      if (pathname !== '/') {
+        router.replace('/');
+      }
+    });
   };
 
   const handleUnifiedLogin = async (e: React.FormEvent) => {
@@ -170,11 +272,19 @@ export default function HomeClient({
         activeSection={effectiveSection}
         onNavigateSection={navigateSection}
         onLogout={handleLogout}
-        onUserUpdated={setUser}
+        onUserUpdated={(u) => {
+          setUser(u);
+          try {
+            window.localStorage.setItem(USER_CACHE_KEY, JSON.stringify(u));
+          } catch {}
+        }}
         guestMode={guestMode}
         onSelectGuestMode={(m) => {
-          setAuthError(null);
-          setGuestMode(m);
+          if (m === guestMode) return;
+          void startViewTransition(m === 'login' ? 'Đăng nhập' : 'Đăng ký', () => {
+            setAuthError(null);
+            setGuestMode(m);
+          });
         }}
       />
 
@@ -207,8 +317,11 @@ export default function HomeClient({
               <button
                 type="button"
                 onClick={() => {
-                  setAuthError(null);
-                  setGuestMode('login');
+                  if (guestMode === 'login') return;
+                  void startViewTransition('Đăng nhập', () => {
+                    setAuthError(null);
+                    setGuestMode('login');
+                  });
                 }}
                 className={`min-h-10 rounded-md font-medium whitespace-nowrap ${
                   guestMode === 'login'
@@ -221,8 +334,11 @@ export default function HomeClient({
               <button
                 type="button"
                 onClick={() => {
-                  setAuthError(null);
-                  setGuestMode('register');
+                  if (guestMode === 'register') return;
+                  void startViewTransition('Đăng ký', () => {
+                    setAuthError(null);
+                    setGuestMode('register');
+                  });
                 }}
                 className={`min-h-10 rounded-md font-medium whitespace-nowrap ${
                   guestMode === 'register'

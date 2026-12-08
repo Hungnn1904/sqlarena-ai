@@ -3,8 +3,10 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Settings } from 'lucide-react';
 import { extractApiError, getAdminSettings, updateAdminSetting } from '../lib/api';
+import { useViewTransition } from './ViewTransitionProvider';
 
 export default function AdminSettingsView({ isAdmin }: { isAdmin: boolean }) {
+  const { trackActiveViewLoad } = useViewTransition();
   const [settingsList, setSettingsList] = useState<any[]>([]);
   const [settingEdits, setSettingEdits] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
@@ -15,7 +17,7 @@ export default function AdminSettingsView({ isAdmin }: { isAdmin: boolean }) {
   const loadSettings = async () => {
     setLoading(true);
     try {
-      const s = await getAdminSettings();
+      const s = await trackActiveViewLoad(getAdminSettings());
       const items = (s?.items || []).filter((it: any) => it.key !== 'review.approval_mode');
       setSettingsList(items);
       const map: Record<string, string> = {};

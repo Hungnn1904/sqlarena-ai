@@ -138,21 +138,21 @@ def build_stage_ladder(step: int, status: str, meta: dict) -> dict:
         pct = 92
 
     if not is_running and status == "approved":
-        detail = f"Đã hoàn tất 5/5 chặng kiểm duyệt: {s_total}/{s_total} lời giải của Model B cho kết quả thống nhất trên PostgreSQL và đạt toàn bộ tiêu chí kiểm toán."
+        detail = f"Đã hoàn tất 5/5 chặng kiểm duyệt: {s_total}/{s_total} lời giải của Model duyệt đề cho kết quả thống nhất trên PostgreSQL và đạt toàn bộ tiêu chí kiểm toán."
     elif not is_running and status == "needs_human":
         detail = "Đã hoàn tất 5 chặng tự động; hệ thống ghi nhận điểm cần Giảng viên xem xét thêm trước khi duyệt."
     elif not is_running and status == "rejected":
         detail = "Bản nháp đã bị từ chối đưa vào ngân hàng đề chính thức."
     elif step <= 1:
-        detail = "Model A đang nhận lược đồ bảng, kỹ năng mục tiêu và các câu hỏi tham khảo để sinh đề bài tiếng Việt cùng các cột đầu ra."
+        detail = "Model sinh đề đang nhận lược đồ bảng, kỹ năng mục tiêu và các câu hỏi tham khảo để sinh đề bài tiếng Việt cùng các cột đầu ra."
     elif step == 2:
         detail = "Validator đang kiểm tra liên kết hợp lệ giữa các bảng, đối chiếu cột bắt buộc và phát hiện câu hỏi gần giống."
     elif step == 3:
         cur_lbl = f"Mẫu {act_s}/{s_total}" if act_s else f"{s_done}/{s_total} mẫu"
         rep_txt = f" (đang tự sửa SQL vòng {rep}/2)" if rep > 0 else ""
-        detail = f"Model B đang giải độc lập ({cur_lbl}){rep_txt}: nhận đề bài cùng quy tắc chỉ đọc, kiểm tra câu SQL hợp lệ và thực thi thử trên PostgreSQL."
+        detail = f"Model duyệt đề đang giải độc lập ({cur_lbl}){rep_txt}: nhận đề bài cùng quy tắc chỉ đọc, kiểm tra câu SQL hợp lệ và thực thi thử trên PostgreSQL."
     elif step == 4:
-        detail = f"Đang chuẩn hóa dữ liệu, so sánh kết quả giữa {s_done}/{s_total} lời giải của Model B và tạo bộ Test Case chấm điểm."
+        detail = f"Đang chuẩn hóa dữ liệu, so sánh kết quả giữa {s_done}/{s_total} lời giải của Model duyệt đề và tạo bộ Test Case chấm điểm."
     else:
         detail = "Khâu Kiểm toán đang đối chiếu các tiêu chí ngữ nghĩa với đề bài và tổng hợp kết quả kiểm duyệt."
 

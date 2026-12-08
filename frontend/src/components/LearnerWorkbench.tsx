@@ -28,7 +28,9 @@ import {
   extractApiError,
 } from '../lib/api';
 import { matchesVisibleRecord } from '../lib/search';
+import { drainPaginatedItems } from '../lib/view-transition';
 import { useTheme } from './theme-provider';
+import { useViewTransition } from './ViewTransitionProvider';
 import { QuestionFeedbackBar } from './QuestionFeedbackBar';
 import { QuestionDiscussionCard } from './QuestionDiscussionCard';
 
@@ -166,6 +168,7 @@ export default function LearnerWorkbench({
   onSubmissionComplete?: () => void;
 }) {
   const { theme } = useTheme();
+  const { startViewTransition, trackActiveViewLoad } = useViewTransition();
   const [viewMode, setViewMode] = useState<'list' | 'solve'>('list');
   const [weeklyMeta, setWeeklyMeta] = useState<any>(null);
   const [questions, setQuestions] = useState<any[]>([]);
@@ -212,16 +215,24 @@ export default function LearnerWorkbench({
   const loadQuestions = async () => {
     setLoadingList(true);
     try {
-      const [meta, qList] = await Promise.all([
-        getWeeklyCurrent().catch(() => null),
-        getWeeklyQuestions({
-          difficulty: diffFilter,
-          skill_id: skillFilter,
-          solved: solvedFilter,
-        }),
-      ]);
+      const [meta, drained] = await trackActiveViewLoad(
+        Promise.all([
+          getWeeklyCurrent().catch(() => null),
+          drainPaginatedItems(
+            (page, pageSize) =>
+              getWeeklyQuestions({
+                difficulty: diffFilter,
+                skill_id: skillFilter,
+                solved: solvedFilter,
+                page,
+                page_size: pageSize,
+              }),
+            { pageSize: 1000, idKey: 'question_id' }
+          ),
+        ])
+      );
       if (meta) setWeeklyMeta(meta);
-      const items = qList?.items || [];
+      const items = drained.items;
       setQuestions(items);
       if (
         items.length > 0 &&
@@ -252,7 +263,7 @@ export default function LearnerWorkbench({
     setErrorMsg(null);
     setDraftSavedHint(false);
 
-    getQuestionDetail(selectedId)
+    trackActiveViewLoad(getQuestionDetail(selectedId))
       .then((d) => {
         setQuestionDetail(d);
         if (typeof window !== 'undefined') {
@@ -282,8 +293,10 @@ export default function LearnerWorkbench({
   }, [selectedId]);
 
   const handleOpenQuestion = (qId: number) => {
-    setSelectedId(qId);
-    setViewMode('solve');
+    void startViewTransition(`Bài tập SQL #${qId}`, () => {
+      setSelectedId(qId);
+      setViewMode('solve');
+    });
   };
 
   const handleResetTemplate = () => {
@@ -742,7 +755,11 @@ export default function LearnerWorkbench({
         <div className="flex flex-wrap items-center gap-2.5">
           <button
             type="button"
-            onClick={() => setViewMode('list')}
+            onClick={() => {
+              void startViewTransition('Danh sách đề bài', () => {
+                setViewMode('list');
+              });
+            }}
             className="btn-subtle px-3.5 min-h-10 rounded-lg text-sm font-semibold flex items-center gap-1.5"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -768,7 +785,12 @@ export default function LearnerWorkbench({
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => prevQuestionId && setSelectedId(prevQuestionId)}
+            onClick={() => {
+              if (!prevQuestionId) return;
+              void startViewTransition(`Bài tập SQL #${prevQuestionId}`, () => {
+                setSelectedId(prevQuestionId);
+              });
+            }}
             disabled={!prevQuestionId}
             className="btn-secondary px-3 min-h-10 rounded-lg text-sm font-medium flex items-center gap-1 disabled:opacity-40"
           >
@@ -777,7 +799,12 @@ export default function LearnerWorkbench({
           </button>
           <button
             type="button"
-            onClick={() => nextQuestionId && setSelectedId(nextQuestionId)}
+            onClick={() => {
+              if (!nextQuestionId) return;
+              void startViewTransition(`Bài tập SQL #${nextQuestionId}`, () => {
+                setSelectedId(nextQuestionId);
+              });
+            }}
             disabled={!nextQuestionId}
             className="btn-secondary px-3 min-h-10 rounded-lg text-sm font-medium flex items-center gap-1 disabled:opacity-40"
           >

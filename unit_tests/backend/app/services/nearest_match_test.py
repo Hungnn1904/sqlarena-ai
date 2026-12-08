@@ -116,13 +116,13 @@ def test_build_stage_ladder_all_steps_and_terminal_statuses():
     assert nm.build_stage_ladder(5, "rejected", {"is_running": False})["progress_pct"] == 100
 
     s1 = nm.build_stage_ladder(1, "pending", {"is_running": True})
-    assert s1["progress_pct"] == 16 and "Model A" in s1["detail_message"]
+    assert s1["progress_pct"] == 16 and "Model sinh đề" in s1["detail_message"] and "Model A" not in s1["detail_message"]
 
     s2 = nm.build_stage_ladder(2, "pending", {"is_running": True})
     assert s2["progress_pct"] == 32 and "Validator" in s2["detail_message"]
 
     s3 = nm.build_stage_ladder(3, "reviewing", {"is_running": True, "samples_done": 1, "samples_total": 3, "active_sample": 2, "repair_round": 1})
-    assert 45 < s3["progress_pct"] < 70 and "Mẫu 2/3" in s3["detail_message"] and "vòng 1/2" in s3["detail_message"]
+    assert 45 < s3["progress_pct"] < 70 and "Model duyệt đề" in s3["detail_message"] and "Mẫu 2/3" in s3["detail_message"] and "vòng 1/2" in s3["detail_message"] and "Model B" not in s3["detail_message"]
 
     s4 = nm.build_stage_ladder(4, "reviewing", {"is_running": True, "samples_done": 3, "samples_total": 3})
     assert s4["progress_pct"] == 78 and "3/3" in s4["detail_message"]

@@ -15,6 +15,7 @@ import {
   getMonthlyLeaderboard,
   getWeeklyHistory,
 } from '../lib/api';
+import { useViewTransition } from './ViewTransitionProvider';
 
 function resolveSubmissionOutcome(s: any): {
   label: 'Làm được' | 'RTE' | 'Chưa làm được';
@@ -51,15 +52,16 @@ function resolveSubmissionOutcome(s: any): {
 }
 
 export function LearnerProgressView() {
+  const { trackActiveViewLoad } = useViewTransition();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    getMyProgress()
+    trackActiveViewLoad(getMyProgress())
       .then(setData)
       .catch(() => null)
       .finally(() => setLoading(false));
-  }, []);
+  }, [trackActiveViewLoad]);
 
   if (loading) {
     return (
@@ -255,6 +257,7 @@ export function LearnerProgressView() {
 }
 
 export function LeaderboardView() {
+  const { startViewTransition, trackActiveViewLoad } = useViewTransition();
   const [mode, setMode] = useState<'weekly' | 'monthly'>('weekly');
   const [weeklyData, setWeeklyData] = useState<any>(null);
   const [monthlyData, setMonthlyData] = useState<any>(null);
@@ -270,13 +273,13 @@ export function LeaderboardView() {
   }, []);
 
   useEffect(() => {
-    getWeeklyLeaderboard(selectedSetId).then(setWeeklyData).catch(() => null);
-  }, [selectedSetId]);
+    trackActiveViewLoad(getWeeklyLeaderboard(selectedSetId)).then(setWeeklyData).catch(() => null);
+  }, [selectedSetId, trackActiveViewLoad]);
 
   useEffect(() => {
     const [yr, mo] = selectedPeriod.split('-').map(Number);
-    getMonthlyLeaderboard(yr, mo).then(setMonthlyData).catch(() => null);
-  }, [selectedPeriod]);
+    trackActiveViewLoad(getMonthlyLeaderboard(yr, mo)).then(setMonthlyData).catch(() => null);
+  }, [selectedPeriod, trackActiveViewLoad]);
 
   const currentItems =
     mode === 'weekly' ? weeklyData?.items || [] : monthlyData?.items || [];
@@ -353,7 +356,10 @@ export function LeaderboardView() {
           <button
             type="button"
             data-solid-btn={mode === 'weekly' ? 'true' : undefined}
-            onClick={() => setMode('weekly')}
+            onClick={() => {
+              if (mode === 'weekly') return;
+              void startViewTransition('Xếp hạng Tuần', () => setMode('weekly'));
+            }}
             className={`px-4 min-h-9 rounded-md text-sm font-semibold whitespace-nowrap ${
               mode === 'weekly' ? 'btn-primary' : 'text-text2 hover:text-ink'
             }`}
@@ -363,7 +369,10 @@ export function LeaderboardView() {
           <button
             type="button"
             data-solid-btn={mode === 'monthly' ? 'true' : undefined}
-            onClick={() => setMode('monthly')}
+            onClick={() => {
+              if (mode === 'monthly') return;
+              void startViewTransition('Xếp hạng Tháng', () => setMode('monthly'));
+            }}
             className={`px-4 min-h-9 rounded-md text-sm font-semibold whitespace-nowrap ${
               mode === 'monthly' ? 'btn-primary' : 'text-text2 hover:text-ink'
             }`}

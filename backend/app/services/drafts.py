@@ -22,14 +22,34 @@ def _clean_model_label(model_val: str | None, fallback: str) -> str:
 
 
 def list_drafts(conn: Connection, status, job_id, difficulty, page: int, size: int) -> dict:
-    conds, p = [], {}
-    for col, val in (("d.status", status), ("d.job_id", job_id), ("d.difficulty", difficulty)):
+    base_conds, base_p = [], {}
+    for col, val in (("d.job_id", job_id), ("d.difficulty", difficulty)):
         if val is not None:
             key = col.split(".")[1]
-            conds.append(f"{col}=:{key}")
-            p[key] = val
+            base_conds.append(f"{col}=:{key}")
+            base_p[key] = val
+    base_where = ("WHERE " + " AND ".join(base_conds)) if base_conds else ""
+
+    conds = list(base_conds)
+    p = dict(base_p)
+    if status is not None:
+        conds.append("d.status=:status")
+        p["status"] = status
     where = ("WHERE " + " AND ".join(conds)) if conds else ""
-    total = q1(conn, f"SELECT count(*) AS n FROM draft.question_drafts d {where}", **p)["n"]
+
+    status_filter_sql = "d.status=:status" if status is not None else "TRUE"
+    counts_row = q1(
+        conn,
+        f"""SELECT count(*) AS total_all,
+                   count(*) FILTER (WHERE {status_filter_sql}) AS n,
+                   count(*) FILTER (WHERE d.status='needs_human') AS needs_human,
+                   count(*) FILTER (WHERE d.status='approved') AS approved,
+                   count(*) FILTER (WHERE d.status='rejected') AS rejected,
+                   count(*) FILTER (WHERE d.status IN ('pending', 'reviewing')) AS in_progress
+            FROM draft.question_drafts d {base_where}""",
+        **p,
+    ) or {}
+    total = int(counts_row.get("n") or 0)
     rows = q(conn, f"""SELECT d.draft_id, d.job_id, d.title, d.difficulty, d.skill_ids, d.status, d.status_reason,
                               d.tables_used, d.gen_model, d.retry_count, d.review_attempts, d.created_at, d.updated_at,
                               j.topic AS job_topic, d.blueprint->'candidate'->>'business_domain' AS business_domain,
@@ -44,7 +64,14 @@ def list_drafts(conn: Connection, status, job_id, difficulty, page: int, size: i
     items = [{**r, "gen_model": _clean_model_label(r.get("gen_model"), "Model A")} for r in rows]
     k_samples = int(sr.get(conn, "solve.samples_k") or 3)
     items = draft_dossier.attach_live_progress(conn, items, samples_k_default=k_samples)
-    return {"items": items, "total": total, "page": page, "page_size": size}
+    status_counts = {
+        "all": int(counts_row.get("total_all", total)),
+        "needs_human": int(counts_row.get("needs_human", sum(1 for r in items if r.get("status") == "needs_human"))),
+        "approved": int(counts_row.get("approved", sum(1 for r in items if r.get("status") == "approved"))),
+        "rejected": int(counts_row.get("rejected", sum(1 for r in items if r.get("status") == "rejected"))),
+        "in_progress": int(counts_row.get("in_progress", sum(1 for r in items if r.get("status") in ("pending", "reviewing")))),
+    }
+    return {"items": items, "total": total, "page": page, "page_size": size, "status_counts": status_counts}
 
 
 def detail(conn: Connection, draft_id: int) -> dict:

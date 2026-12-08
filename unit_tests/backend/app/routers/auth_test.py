@@ -44,6 +44,11 @@ def test_public_and_self_profile_routes():
         assert r.status_code == 200 and r.json() == {"user_id": 7}
         m_me.assert_called_once_with("CONN", 7)
 
+    with patch.object(auth_router, "begin", _fake_begin), patch.object(auth_router.auth_svc, "refresh_session", return_value={"access_token": "fresh-tok", "token_type": "bearer", "user": {"user_id": 7}}) as m_ref:
+        r = client.post("/auth/refresh")
+        assert r.status_code == 200 and r.json()["access_token"] == "fresh-tok"
+        m_ref.assert_called_once_with("CONN", 7)
+
     with patch.object(auth_router, "begin", _fake_begin), patch.object(auth_router.auth_svc, "update_profile", return_value={"display_name": "New"}) as m_up:
         r = client.put("/auth/me", json={"display_name": "New", "bio": "SQL", "avatar_url": "https://img"})
         assert r.status_code == 200 and r.json()["display_name"] == "New"

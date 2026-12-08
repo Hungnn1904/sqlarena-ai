@@ -19,7 +19,7 @@ const EXPECTED_LABELS: Array<[string, string]> = [
   ['5.2', 'Tổng hợp kết quả kiểm duyệt'],
 ];
 
-test('PIPELINE_STAGE_CATALOG uses plain, reader-friendly Vietnamese sub-step labels', () => {
+test('PIPELINE_STAGE_CATALOG uses plain Vietnamese sub-step labels and Model sinh đề / Model duyệt đề names', () => {
   const srcPath = path.resolve(import.meta.dirname, '../../../../frontend/src/components/PipelineStageLadder.tsx');
   const src = fs.readFileSync(srcPath, 'utf8');
   for (const [code, label] of EXPECTED_LABELS) {
@@ -28,4 +28,8 @@ test('PIPELINE_STAGE_CATALOG uses plain, reader-friendly Vietnamese sub-step lab
       `Missing expected sub-step ${code}: ${label}`
     );
   }
+  assert.ok(src.includes("short: '1. Model sinh đề'"), 'Expected stage 1 short label to be 1. Model sinh đề');
+  assert.ok(src.includes("short: '3. Model duyệt đề'"), 'Expected stage 3 short label to be 3. Model duyệt đề');
+  assert.ok(!src.includes("short: '1. Model A'"), 'Stage 1 must not display 1. Model A');
+  assert.ok(!src.includes("short: '3. Model B'"), 'Stage 3 must not display 3. Model B');
 });

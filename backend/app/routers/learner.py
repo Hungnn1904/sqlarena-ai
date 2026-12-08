@@ -25,7 +25,7 @@ def weekly_current_questions(
     solved: bool | None = Query(None),
     q: str | None = Query(None, max_length=100),
     page: int = Query(1, ge=1),
-    page_size: int = Query(100, ge=1, le=200),
+    page_size: int = Query(1000, ge=1, le=5000),
     user: dict = Depends(current_user),
 ):
     with begin() as conn:

@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Wrench,
 } from 'lucide-react';
+import { formatPipelineModelDisplay } from '../lib/view-transition';
 
 export interface StageCatalogEntry {
   id: number;
@@ -23,10 +24,10 @@ export interface StageCatalogEntry {
 export const PIPELINE_STAGE_CATALOG: StageCatalogEntry[] = [
   {
     id: 1,
-    short: '1. Model A',
-    full: 'Model A — Sinh đề bài & Xác định cột đầu ra',
+    short: '1. Model sinh đề',
+    full: 'Model sinh đề — Sinh đề bài & Xác định cột đầu ra',
     summary:
-      'Model A nhận lược đồ bảng, kỹ năng mục tiêu và các câu hỏi tham khảo để sinh đề bài tiếng Việt cùng danh sách cột đầu ra.',
+      'Model sinh đề nhận lược đồ bảng, kỹ năng mục tiêu và các câu hỏi tham khảo để sinh đề bài tiếng Việt cùng danh sách cột đầu ra.',
     substeps: [
       { code: '1.1', label: 'Nhận lược đồ bảng, cột và quan hệ khóa chính–khóa ngoại' },
       { code: '1.2', label: 'Nhận kỹ năng mục tiêu (S1–S6), độ khó và các câu hỏi tham khảo tương ứng' },
@@ -47,10 +48,10 @@ export const PIPELINE_STAGE_CATALOG: StageCatalogEntry[] = [
   },
   {
     id: 3,
-    short: '3. Model B',
-    full: 'Model B — Giải độc lập & Thực thi thử trên PostgreSQL',
+    short: '3. Model duyệt đề',
+    full: 'Model duyệt đề — Giải độc lập & Thực thi thử trên PostgreSQL',
     summary:
-      'Model B nhận đề bài và quy tắc truy vấn chỉ đọc, sinh độc lập các lời giải SQL và thực thi thử trực tiếp trên PostgreSQL.',
+      'Model duyệt đề nhận đề bài và quy tắc truy vấn chỉ đọc, sinh độc lập các lời giải SQL và thực thi thử trực tiếp trên PostgreSQL.',
     substeps: [
       { code: '3.1', label: 'Nhận đề bài và quy tắc tạo truy vấn chỉ đọc' },
       { code: '3.2', label: 'Sinh độc lập các mẫu lời giải SQL (Mẫu 1/3 → Mẫu 2/3 → Mẫu 3/3)' },
@@ -62,7 +63,7 @@ export const PIPELINE_STAGE_CATALOG: StageCatalogEntry[] = [
     short: '4. Đồng thuận',
     full: 'Đồng thuận — So sánh kết quả & Tạo Test Case',
     summary:
-      'Chuẩn hóa dữ liệu đầu ra, so sánh kết quả giữa các lời giải của Model B và tạo bộ Test Case chấm điểm.',
+      'Chuẩn hóa dữ liệu đầu ra, so sánh kết quả giữa các lời giải của Model duyệt đề và tạo bộ Test Case chấm điểm.',
     substeps: [
       { code: '4.1', label: 'Chuẩn hóa kiểu số, ngày giờ và quy tắc so khớp thứ tự dòng' },
       { code: '4.2', label: 'So sánh kết quả giữa các lời giải' },
@@ -136,7 +137,7 @@ export function JobActivePipelineBanner({
           {activeModel && (
             <span className="badge-neutral px-2 py-0.5 rounded font-semibold inline-flex items-center gap-1">
               <Cpu className="w-3 h-3" />
-              <span>{activeModel}</span>
+              <span>{formatPipelineModelDisplay(activeModel)}</span>
             </span>
           )}
           {isRunning && (
@@ -322,7 +323,7 @@ export function DraftPipelineRowProgress({ draft }: { draft: any }) {
             <span>·</span>
             <span className="inline-flex items-center gap-1 font-semibold text-ink">
               <Cpu className="w-3 h-3 text-brand" />
-              <span>{lp.active_model}</span>
+              <span>{formatPipelineModelDisplay(lp.active_model)}</span>
             </span>
           </>
         )}

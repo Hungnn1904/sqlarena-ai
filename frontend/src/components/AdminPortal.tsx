@@ -66,6 +66,12 @@ import {
 } from '../lib/api';
 import { matchesVisibleRecord } from '../lib/search';
 import {
+  DraftStatusCounts,
+  computeDraftFilterCounts,
+  drainPaginatedItems,
+} from '../lib/view-transition';
+import { useViewTransition } from './ViewTransitionProvider';
+import {
   DraftAcceptanceDossier,
   DraftPipelineRowProgress,
   JobActivePipelineBanner,
@@ -145,6 +151,7 @@ export default function AdminPortal({
   onJumpToWorkbench?: () => void;
 }) {
   // Default tab is strictly 'users' (Người dùng — leftmost first tab!)
+  const { startViewTransition, trackActiveViewLoad } = useViewTransition();
   const [activeTab, setActiveTab] = useState<AdminTabId>('users');
   const [createMode, setCreateMode] = useState<'ai' | 'manual'>('ai');
 
@@ -198,6 +205,7 @@ export default function AdminPortal({
   const [draftStatusFilter, setDraftStatusFilter] = useState<string>('');
   const [draftSearch, setDraftSearch] = useState<string>('');
   const [drafts, setDrafts] = useState<any[]>([]);
+  const [draftStatusCounts, setDraftStatusCounts] = useState<DraftStatusCounts | null>(null);
   const [selectedDraft, setSelectedDraft] = useState<any>(null);
   const [checkedDraftIds, setCheckedDraftIds] = useState<number[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -302,9 +310,17 @@ export default function AdminPortal({
 
   const loadDrafts = async () => {
     try {
-      const r = await getAdminDrafts({ page_size: 100 });
-      const list = r?.items || [];
+      const drained = await trackActiveViewLoad(
+        drainPaginatedItems((page, pageSize) => getAdminDrafts({ page, page_size: pageSize }), {
+          pageSize: 1000,
+          idKey: 'draft_id',
+        })
+      );
+      const list = drained.items;
       setDrafts(list);
+      if (drained.status_counts) {
+        setDraftStatusCounts(drained.status_counts);
+      }
       if (list.length > 0 && !selectedDraft) {
         inspectDraft(list[0].draft_id);
       } else if (selectedDraft) {
@@ -336,22 +352,31 @@ export default function AdminPortal({
 
   const loadReadyQuestions = async () => {
     try {
-      const res = await getAdminQuestions({
-        status: 'ready',
-        page_size: 100,
-      });
-      setReadyQuestions(res?.items || []);
+      const drained = await trackActiveViewLoad(
+        drainPaginatedItems(
+          (page, pageSize) => getAdminQuestions({ status: 'ready', page, page_size: pageSize }),
+          { pageSize: 1000, idKey: 'question_id' }
+        )
+      );
+      setReadyQuestions(drained.items);
     } catch {}
   };
 
   const loadAllBankQuestions = async () => {
     try {
-      const res = await getAdminQuestions({
-        status: allBankStatusFilter || undefined,
-        has_reports: bankHasReportsOnly ? true : undefined,
-        page_size: 200,
-      });
-      setAllBankQuestions(res?.items || []);
+      const drained = await trackActiveViewLoad(
+        drainPaginatedItems(
+          (page, pageSize) =>
+            getAdminQuestions({
+              status: allBankStatusFilter || undefined,
+              has_reports: bankHasReportsOnly ? true : undefined,
+              page,
+              page_size: pageSize,
+            }),
+          { pageSize: 1000, idKey: 'question_id' }
+        )
+      );
+      setAllBankQuestions(drained.items);
     } catch {}
   };
 
@@ -421,8 +446,13 @@ export default function AdminPortal({
   const loadUsers = async (queryOverride?: string) => {
     try {
       const qVal = (queryOverride !== undefined ? queryOverride : userSearch).trim();
-      const u = await getAdminUsers({ page_size: 100, q: qVal || undefined });
-      setUsers(u?.items || []);
+      const drained = await trackActiveViewLoad(
+        drainPaginatedItems(
+          (page, pageSize) => getAdminUsers({ page, page_size: pageSize, q: qVal || undefined }),
+          { pageSize: 100, idKey: 'user_id' }
+        )
+      );
+      setUsers(drained.items);
     } catch {}
   };
 
@@ -652,11 +682,31 @@ export default function AdminPortal({
   };
 
   // Draft Review Handlers
-  const filteredDrafts = drafts.filter((d) => {
-    if (draftStatusFilter && d.status !== draftStatusFilter) return false;
+  const searchMatchedDrafts = drafts.filter((d) => {
     const stText = formatDraftStatusBadge(d.status).text;
     const diffText = DIFF_LABELS[d.difficulty]?.text || `Mức ${d.difficulty}`;
-    return matchesVisibleRecord(draftSearch, `#${d.draft_id}`, diffText, stText, d.title);
+    return matchesVisibleRecord(
+      draftSearch,
+      `#${d.draft_id}`,
+      diffText,
+      stText,
+      d.title,
+      d.tables_used
+    );
+  });
+
+  const draftFilterCounts = computeDraftFilterCounts(
+    searchMatchedDrafts,
+    draftSearch,
+    draftStatusCounts
+  );
+
+  const filteredDrafts = searchMatchedDrafts.filter((d) => {
+    if (!draftStatusFilter) return true;
+    if (draftStatusFilter === 'in_progress') {
+      return d.status === 'pending' || d.status === 'reviewing';
+    }
+    return d.status === draftStatusFilter;
   });
 
   const visibleUsers = users.filter((u) =>
@@ -1171,7 +1221,10 @@ export default function AdminPortal({
     if (j.job_id && j.topic) jobTopicById.set(Number(j.job_id), String(j.topic));
   });
 
-  const pendingDraftCount = drafts.filter((d) => d.status === 'needs_human').length;
+  const pendingDraftCount = Math.max(
+    drafts.filter((d) => d.status === 'needs_human').length,
+    Number(draftStatusCounts?.needs_human ?? 0)
+  );
   const hasDraftTextEdited =
     selectedDraft &&
     (editTitle.trim() !== String(selectedDraft.title || '').trim() ||
@@ -1222,7 +1275,12 @@ export default function AdminPortal({
               key={tab.id}
               type="button"
               data-solid-btn={active ? 'true' : undefined}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                if (activeTab === tab.id) return;
+                void startViewTransition(tab.label, () => {
+                  setActiveTab(tab.id);
+                });
+              }}
               className={`px-4 min-h-10 rounded-lg text-sm font-semibold flex items-center gap-2 whitespace-nowrap ${
                 active ? 'btn-primary' : 'btn-secondary'
               }`}
@@ -1605,7 +1663,12 @@ export default function AdminPortal({
               <button
                 type="button"
                 data-solid-btn={createMode === 'ai' ? 'true' : undefined}
-                onClick={() => setCreateMode('ai')}
+                onClick={() => {
+                  if (createMode === 'ai') return;
+                  void startViewTransition('Sinh đề AI', () => {
+                    setCreateMode('ai');
+                  });
+                }}
                 className={`px-4 min-h-9 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
                   createMode === 'ai' ? 'btn-primary' : 'btn-secondary'
                 }`}
@@ -1616,7 +1679,12 @@ export default function AdminPortal({
               <button
                 type="button"
                 data-solid-btn={createMode === 'manual' ? 'true' : undefined}
-                onClick={() => setCreateMode('manual')}
+                onClick={() => {
+                  if (createMode === 'manual') return;
+                  void startViewTransition('Soạn đề thủ công', () => {
+                    setCreateMode('manual');
+                  });
+                }}
                 className={`px-4 min-h-9 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap ${
                   createMode === 'manual' ? 'btn-primary' : 'btn-secondary'
                 }`}
@@ -1913,8 +1981,10 @@ export default function AdminPortal({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    inspectDraft(d.draft_id);
-                                    setActiveTab('drafts');
+                                    void startViewTransition('Duyệt đề', async () => {
+                                      setActiveTab('drafts');
+                                      await inspectDraft(d.draft_id);
+                                    });
                                   }}
                                   className="btn-secondary px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
                                 >
@@ -2158,19 +2228,27 @@ export default function AdminPortal({
 
                 <div className="flex flex-wrap gap-1.5">
                   {[
-                    { val: '', label: `Tất cả (${drafts.length})` },
+                    { val: '', label: `Tất cả (${draftFilterCounts.all})` },
                     {
                       val: 'needs_human',
-                      label: `Cần duyệt (${drafts.filter((d) => d.status === 'needs_human').length})`,
+                      label: `Cần duyệt (${draftFilterCounts.needs_human})`,
                     },
                     {
                       val: 'approved',
-                      label: `Đã duyệt (${drafts.filter((d) => d.status === 'approved').length})`,
+                      label: `Đã duyệt (${draftFilterCounts.approved})`,
                     },
                     {
                       val: 'rejected',
-                      label: `Từ chối (${drafts.filter((d) => d.status === 'rejected').length})`,
+                      label: `Từ chối (${draftFilterCounts.rejected})`,
                     },
+                    ...(draftFilterCounts.in_progress > 0 || draftStatusFilter === 'in_progress'
+                      ? [
+                          {
+                            val: 'in_progress',
+                            label: `Đang chấm AI (${draftFilterCounts.in_progress})`,
+                          },
+                        ]
+                      : []),
                   ].map((pill) => {
                     const active = draftStatusFilter === pill.val;
                     return (
@@ -2496,8 +2574,11 @@ export default function AdminPortal({
                     type="button"
                     data-solid-btn={approvedShelfTab === 'unassigned' ? 'true' : undefined}
                     onClick={() => {
-                      setApprovedShelfTab('unassigned');
-                      setPickedApprovedKeys([]);
+                      if (approvedShelfTab === 'unassigned') return;
+                      void startViewTransition('Chưa có trên kệ', () => {
+                        setApprovedShelfTab('unassigned');
+                        setPickedApprovedKeys([]);
+                      });
                     }}
                     className={`px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap ${
                       approvedShelfTab === 'unassigned' ? 'btn-primary' : 'btn-secondary'
@@ -2509,8 +2590,11 @@ export default function AdminPortal({
                     type="button"
                     data-solid-btn={approvedShelfTab === 'on_shelf' ? 'true' : undefined}
                     onClick={() => {
-                      setApprovedShelfTab('on_shelf');
-                      setPickedApprovedKeys([]);
+                      if (approvedShelfTab === 'on_shelf') return;
+                      void startViewTransition('Đã có trên kệ', () => {
+                        setApprovedShelfTab('on_shelf');
+                        setPickedApprovedKeys([]);
+                      });
                     }}
                     className={`px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap ${
                       approvedShelfTab === 'on_shelf' ? 'btn-primary' : 'btn-secondary'

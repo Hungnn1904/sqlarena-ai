@@ -99,6 +99,10 @@ def test_attach_live_progress_covers_all_step_branches_and_job_errors():
     assert steps == {1: 5, 2: 5, 3: 5, 4: 3, 5: 4, 6: 3, 7: 2}
     assert out[2]["live_progress"]["elapsed_seconds"] == 1.5
     assert out[2]["live_progress"]["active_model"] == "Auditor"
+    assert out[5]["live_progress"]["active_model"] == "Model duyệt đề"
+    assert out[6]["live_progress"]["active_model"] == "Model sinh đề"
+    assert draft_dossier.STEP_LABELS[1].startswith("Model sinh đề")
+    assert draft_dossier.STEP_LABELS[3].startswith("Model duyệt đề")
     assert "429" in out[6]["live_progress"]["error_alert"]
 
 

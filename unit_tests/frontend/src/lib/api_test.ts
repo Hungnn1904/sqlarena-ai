@@ -77,6 +77,11 @@ test('Axios interceptor injects Bearer token and all API client wrappers route e
     assert.equal(calls.at(-1)?.auth, undefined);
 
     await apiMod.getMe();
+    await apiMod.refreshAuthSession();
+    assert.equal(apiMod.isAuthTerminalError({ response: { status: 401 } }), true);
+    assert.equal(apiMod.isAuthTerminalError({ response: { status: 403 } }), true);
+    assert.equal(apiMod.isAuthTerminalError({ response: { status: 503 } }), false);
+    assert.equal(apiMod.isAuthTerminalError({ code: 'ERR_NETWORK' }), false);
     await apiMod.updateProfile({ display_name: 'N' });
     await apiMod.changePassword('old', 'new');
     await apiMod.getWeeklyCurrent();

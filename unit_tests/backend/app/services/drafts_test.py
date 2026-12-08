@@ -61,14 +61,32 @@ def _sample_draft(**overrides) -> dict:
 
 def test_list_drafts_and_detail_scrub_models_and_attach_dossier():
     with (
-        patch.object(drafts, "q1", return_value={"n": 1}),
-        patch.object(drafts, "q", return_value=[{"draft_id": 10, "gen_model": "ollama:llama3", "status": "pending", "job_id": 5}]),
+        patch.object(
+            drafts,
+            "q1",
+            return_value={
+                "n": 31,
+                "total_all": 276,
+                "needs_human": 31,
+                "approved": 240,
+                "rejected": 5,
+                "in_progress": 0,
+            },
+        ),
+        patch.object(drafts, "q", return_value=[{"draft_id": 10, "gen_model": "ollama:llama3", "status": "needs_human", "job_id": 5}]),
         patch.object(drafts.sr, "get", return_value=3),
         patch.object(drafts.draft_dossier, "attach_live_progress", side_effect=lambda _c, items, **_kw: items),
     ):
-        listed = drafts.list_drafts(object(), status="pending", job_id=5, difficulty=1, page=1, size=20)
-    assert listed["total"] == 1
+        listed = drafts.list_drafts(object(), status="needs_human", job_id=5, difficulty=1, page=1, size=2000)
+    assert listed["total"] == 31
     assert listed["items"][0]["gen_model"] == "Model A"
+    assert listed["status_counts"] == {
+        "all": 276,
+        "needs_human": 31,
+        "approved": 240,
+        "rejected": 5,
+        "in_progress": 0,
+    }
 
     with patch.object(drafts, "q1", return_value=None):
         with pytest.raises(ApiError) as e_nf:

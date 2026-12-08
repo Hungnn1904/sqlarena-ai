@@ -78,8 +78,9 @@ def test_generation_job_routes_cover_skill_quantities_and_idempotency():
 def test_draft_review_and_question_bank_routes():
     client = _make_client()
 
-    with patch.object(admin_router, "begin", _fake_begin), patch.object(admin_router.drafts, "list_drafts", return_value={"items": []}):
-        assert client.get("/admin/drafts?status=needs_human&difficulty=2").status_code == 200
+    with patch.object(admin_router, "begin", _fake_begin), patch.object(admin_router.drafts, "list_drafts", return_value={"items": [], "status_counts": {"all": 0}}) as m_ld:
+        assert client.get("/admin/drafts?status=needs_human&difficulty=2&page_size=2000").status_code == 200
+        m_ld.assert_called_once_with("CONN", "needs_human", None, 2, 1, 2000)
 
     with patch.object(admin_router.drafts, "bulk_approve", return_value={"approved": [1, 2]}):
         assert client.post("/admin/drafts/bulk-approve", json={"draft_ids": [1, 2], "note": "ok"}).status_code == 200

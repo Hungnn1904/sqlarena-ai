@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://postgres:postgres@localhost:5432/sqlarena_app"
     jwt_secret: str = "dev-only-change-me"
     jwt_algorithm: str = "HS256"
+    jwt_expire_minutes: int = 60 * 24 * 30     # 30 ngày mặc định (kèm gia hạn trượt, quyền/khóa vẫn đọc DB mỗi request)
     app_timezone: str = "Asia/Ho_Chi_Minh"
     cors_origins: str = "http://localhost:5173"
     world_name: str = "enterprise_v1"          # world mà worker sinh/duyệt đề

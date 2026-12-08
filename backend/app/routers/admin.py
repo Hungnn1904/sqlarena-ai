@@ -61,7 +61,7 @@ def trigger_worker_once(admin: dict = Depends(require_admin)):
 
 
 @router.get("/generation-jobs", tags=["admin-jobs"])
-def list_jobs(status: str | None = Query(None, pattern="^(queued|running|done|failed)$"), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+def list_jobs(status: str | None = Query(None, pattern="^(queued|running|done|failed)$"), page: int = Query(1, ge=1), page_size: int = Query(50, ge=1, le=500)):
     with begin() as conn:
         return jobs.list_jobs(conn, status, page, page_size)
 
@@ -75,7 +75,7 @@ def get_job(job_id: int):
 # ---------------------------------------------------------------- drafts / review
 @router.get("/drafts", tags=["admin-drafts"])
 def list_drafts(status: str | None = Query(None, pattern="^(pending|reviewing|approved|rejected|needs_human)$"), job_id: int | None = None,
-                difficulty: int | None = Query(None, ge=1, le=3), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+                difficulty: int | None = Query(None, ge=1, le=3), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=5000)):
     with begin() as conn:
         return drafts.list_drafts(conn, status, job_id, difficulty, page, page_size)
 
@@ -129,7 +129,7 @@ def reject_draft(draft_id: int, body: RejectBody, admin: dict = Depends(require_
 @router.get("/questions", tags=["admin-questions"])
 def admin_questions(status: str | None = Query(None, pattern="^(ready|archived|retired)$"), difficulty: int | None = Query(None, ge=1, le=3),
                     skill_id: int | None = None, q: str | None = Query(None, max_length=100), unassigned_only: bool = Query(False),
-                    has_reports: bool | None = Query(None), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=200)):
+                    has_reports: bool | None = Query(None), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=5000)):
     with begin() as conn:
         return questions.admin_list(conn, status, difficulty, skill_id, q, page, page_size, unassigned_only=unassigned_only, has_reports=has_reports)
 
@@ -139,7 +139,7 @@ def admin_questions_feedback(
     status: str | None = Query(None, pattern="^(open|resolved|dismissed)$"),
     question_id: int | None = Query(None),
     page: int = Query(1, ge=1),
-    page_size: int = Query(50, ge=1, le=200),
+    page_size: int = Query(50, ge=1, le=1000),
 ):
     with begin() as conn:
         return feedback.list_admin_feedback(conn, status, question_id, page, page_size)
@@ -229,7 +229,7 @@ def question_source(question_id: int, body: SourceBody, admin: dict = Depends(re
 
 # ---------------------------------------------------------------- weekly sets
 @router.get("/weekly-sets", tags=["admin-weekly"])
-def list_weekly_sets(status: str | None = Query(None, pattern="^(draft|published|closed)$"), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=100)):
+def list_weekly_sets(status: str | None = Query(None, pattern="^(draft|published|closed)$"), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=500)):
     with begin() as conn:
         return weekly.list_sets(conn, status, page, page_size)
 
