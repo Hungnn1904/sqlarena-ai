@@ -65,7 +65,7 @@ def test_engine_gateway_probe_key_masking_and_env_upsert(tmp_path: Path, client,
     })
     with patch("urllib.request.urlopen", return_value=_FakeHttpResp(models_json)), patch.object(eng, "BACKEND_DIR", tmp_path), patch.object(eng, "REPO_ROOT", tmp_path):
         discovered = eng.probe_apithat_key("sk-valid-1234567890abcdef", "https://apithat.dev")
-        assert discovered[0] == "gpt-5.6-sol" and "whisper-1" not in discovered
+        assert discovered[0] == "gpt-6.1-terra" and "whisper-1" not in discovered
         assert eng.probe_apithat_key("sk-valid-1234567890abcdef", "https://apithat.dev") == discovered
 
         info = eng.set_runtime_gateway_key("sk-valid-1234567890abcdef", "https://apithat.dev", persist_env=True)

@@ -120,7 +120,7 @@ def test_probe_apithat_key_filters_models_and_maps_http_and_network_errors():
     })
     with patch("urllib.request.urlopen", return_value=_FakeHttpResp(payload)) as mock_open:
         models = eng.probe_apithat_key("sk-valid-1234567890abcdef")
-        assert models == ["gpt-5.6-sol", "gpt-6.1-terra", "custom-sql-model"]
+        assert models == ["gpt-6.1-terra", "gpt-5.6-sol", "custom-sql-model"]
         assert eng.probe_apithat_key("sk-valid-1234567890abcdef") == models
         assert mock_open.call_count == 1
 
@@ -242,7 +242,76 @@ def test_gateway_request_passthrough_tags_prompt_compaction_and_claude_messages(
         patch("urllib.request.urlopen", side_effect=_capture_open),
     ):
         eng.gateway_or_ollama_request({**cfg, "APITHAT_MODEL": "gpt-5.6-sol"}, "/api/generate", {"prompt": "SELECT 1"})
-    assert sent_models in (["gpt-6.1-sol"], ["gpt-6-sol"])
+    assert sent_models == ["gpt-6.1-sol"]
+
+    # 5) Instant fallback on primary model failure + sticky promotion of the proven most-stable model on next call
+    eng.clear_runtime_gateway_override()
+    attempted_models: list[str] = []
+
+    def _flaky_primary_open(req, timeout=45):
+        mdl = json.loads(req.data.decode("utf-8"))["model"]
+        attempted_models.append(mdl)
+        if mdl == "gpt-6.1-terra":
+            raise TimeoutError("primary model timed out")
+        return _FakeHttpResp(non_stream)
+
+    with (
+        patch.object(eng, "probe_apithat_key", return_value=["gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol"]),
+        patch("urllib.request.urlopen", side_effect=_flaky_primary_open),
+    ):
+        first_res = eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": "SELECT 1"})
+        assert first_res["gateway_model"] == "gpt-6.1-sol"
+        assert attempted_models == ["gpt-6.1-terra", "gpt-6.1-sol"]
+
+        # Next call goes straight to proven stable gpt-6.1-sol without hitting quarantined gpt-6.1-terra
+        attempted_models.clear()
+        second_res = eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": "SELECT 2"})
+        assert second_res["gateway_model"] == "gpt-6.1-sol"
+        assert attempted_models == ["gpt-6.1-sol"]
+
+        # AI Coach live gateway helper uses the same best-model + instant fallback router
+        coach_json = json.dumps({
+            "choices": [{
+                "message": {
+                    "content": json.dumps({
+                        "headline": "AI Coach Live",
+                        "clean_score": 94,
+                        "insights": ["Chọn đúng cột cần thiết"],
+                        "suggested_sql": "SELECT order_id FROM orders ORDER BY order_id ASC;",
+                        "interview_q": "Index nào tối ưu?",
+                        "interview_answer": "Dùng B-Tree trên order_id.",
+                    })
+                }
+            }]
+        })
+        with patch("urllib.request.urlopen", return_value=_FakeHttpResp(coach_json)):
+            live_coach = eng.call_ai_coach_gateway(
+                question_row={"question_id": 7, "title": "Đơn hàng", "question": "Liệt kê mã đơn", "difficulty": 1, "tables_used": ["orders"], "compare_mode": "ordered"},
+                expected_columns=["order_id"],
+                raw_sql="SELECT * FROM orders",
+                mode="interview",
+                prompt="Tối ưu",
+                error_context=None,
+                config=cfg,
+            )
+            assert live_coach is not None
+            assert live_coach["model_used"] == "gpt-6.1-sol"
+            assert live_coach["clean_score"] == 94
+            assert live_coach["interview_q"] == "Index nào tối ưu?"
+
+        # When gateway raises or key is missing -> call_ai_coach_gateway returns None gracefully (never raises)
+        assert eng.call_ai_coach_gateway({"title": "T"}, ["id"], "SELECT 1", "review", config={"APITHAT_API_KEY": ""}) is None
+        with patch("urllib.request.urlopen", side_effect=RuntimeError("gateway down")):
+            assert eng.call_ai_coach_gateway({"title": "T"}, ["id"], "SELECT 1", "review", config=cfg) is None
+
+        # HTTP 401 key failure short-circuits immediately without poisoning per-model health stats
+        eng.clear_runtime_gateway_override()
+        err_401_chat = urllib.error.HTTPError("https://apithat.dev/v1/chat/completions", 401, "Unauthorized", hdrs=None, fp=None)
+        with patch("urllib.request.urlopen", side_effect=err_401_chat):
+            with pytest.raises(ValueError, match="401"):
+                eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": "SELECT 1"})
+        assert eng.mr.GLOBAL_STABILITY_TRACKER.snapshot(["gpt-6.1-terra"])[0]["failure_count"] == 0
+    eng.clear_runtime_gateway_override()
 
 
 def test_ledgered_request_concurrency_tags_bypass_and_timeout_vs_success():

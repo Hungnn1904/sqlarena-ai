@@ -35,6 +35,7 @@
 | `backend/app/pipeline/generation.py` | `unit_tests/backend/app/pipeline/generation_test.py` | **100%** | Điều phối chặng sinh nháp, thuật toán Union-Find tự nối khóa ngoại `join_relations`, điền `table_roles` và cập nhật tiến độ job. |
 | `backend/app/pipeline/leases.py` | `unit_tests/backend/app/pipeline/leases_test.py` | **100%** | Luồng `Heartbeat` gia hạn định kỳ, phát hiện mất quyền sở hữu `fencing token` (`LeaseLost`) và chịu lỗi DB tạm thời. |
 | `backend/app/pipeline/ledger.py` | `unit_tests/backend/app/pipeline/ledger_test.py` | **100%** | Đặt chỗ trước hạn mức gọi LLM trong ngày (`reserve`), hoàn trả lượt lỗi và chốt số liệu token tiêu thụ (`finish`). |
+| `backend/app/pipeline/model_router.py` | `unit_tests/backend/app/pipeline/model_router_test.py` | **100%** | Xếp hạng độ ổn định model theo điểm Laplace, circuit-breaker `cooldown` khi lỗi, fallback tức thì và chuẩn hóa AI SQL Coach. |
 | `backend/app/pipeline/review.py` | `unit_tests/backend/app/pipeline/review_test.py` | **100%** | Điều phối hậu kiểm Model B, tổng hợp nhật ký điểm từng vòng, kiểm tra `LeaseLost` và tự đẩy vào kho chờ khi `approved`. |
 | `backend/app/routers/admin.py` | `unit_tests/backend/app/routers/admin_test.py` | **100%** | Toàn bộ endpoint quản trị nháp, kho câu hỏi, nhóm đề, bộ đề tuần, xử lý báo lỗi, cấu hình hệ thống, khóa API và người dùng. |
 | `backend/app/routers/auth.py` | `unit_tests/backend/app/routers/auth_test.py` | **100%** | Endpoint `/register`, `/login`, `/me`, cập nhật hồ sơ cá nhân và đổi mật khẩu. |

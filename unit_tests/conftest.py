@@ -23,6 +23,7 @@ for p in (str(BACKEND_DIR), str(AI_DIR)):
 
 os.environ.setdefault("JWT_SECRET", "unit-test-jwt-secret-key-minimum-32-bytes-long!!")
 os.environ.setdefault("DATABASE_URL", "postgresql+psycopg://postgres:postgres@localhost:5432/sqlarena_unit_stub")
+os.environ.setdefault("SQLARENA_OFFLINE_TESTS", "1")
 
 
 def _reset_engine_singletons() -> None:

@@ -353,3 +353,37 @@ def test_run_submit_progress_and_leaderboards():
     ):
         mlb = submissions.monthly_leaderboard(object(), year=2026, month=12)
     assert mlb["period"] == {"year": 2026, "month": 12} and mlb["total_questions"] == 20
+
+    # ai_coach_assist: ưu tiên câu trả lời trực tiếp từ apithat.dev khi có khóa active, và tự fallback xuống local khi lỗi
+    with (
+        patch.object(submissions, "_require_published_question", return_value=q_pub),
+        patch.object(submissions, "q1", return_value={"expected_result": {"columns": ["id"]}}),
+        patch.object(
+            submissions.eng,
+            "call_ai_coach_gateway",
+            return_value={
+                "question_id": 10,
+                "mode": "review",
+                "headline": "🤖 AI Code Review · Điểm Clean SQL: 96/100",
+                "clean_score": 96,
+                "insights": ["Tối ưu chuẩn PostgreSQL 17"],
+                "suggested_sql": "SELECT id FROM employees ORDER BY id ASC;",
+                "interview_q": None,
+                "interview_answer": None,
+                "model_used": "gpt-6.1-terra",
+            },
+        ),
+    ):
+        coach_live = submissions.ai_coach_assist(object(), 10, "SELECT id FROM employees", mode="review")
+    assert coach_live["model_used"] == "gpt-6.1-terra" and coach_live["clean_score"] == 96
+
+    # Khi conn=None (gọi từ router): mở transaction ngắn chỉ để đọc metadata rồi đóng ngay trước khi gọi LLM
+    from contextlib import nullcontext
+    with (
+        patch.object(submissions, "begin", lambda: nullcontext(object())),
+        patch.object(submissions, "_require_published_question", return_value=q_pub),
+        patch.object(submissions, "q1", return_value={"expected_result": {"columns": ["id"]}}),
+        patch.object(submissions.eng, "call_ai_coach_gateway", return_value=None),
+    ):
+        coach_short_tx = submissions.ai_coach_assist(None, 10, "SELECT id FROM employees", mode="review")
+    assert coach_short_tx["mode"] == "review" and coach_short_tx["clean_score"] >= 45

@@ -335,7 +335,12 @@ def _normalize_call_model(model_val: str | None, stage: str | None) -> str:
 def llm_usage():
     gw = eng.get_gateway_status()
     active_provider = "apithat.dev" if gw.get("valid") else "ai-pipeline"
-    pref = gw.get("preferred_model") or "gpt-5.6-sol"
+    raw_pref = gw.get("preferred_model") or ""
+    pref = (
+        (gw.get("most_stable_model") or (gw.get("available_models") or [None])[0] or "gpt-6.1-terra")
+        if raw_pref in ("", "auto-rotate", "auto-best")
+        else raw_pref
+    )
     models = (
         {"generator": pref, "reviewer": pref, "auditor": pref}
         if gw.get("valid")

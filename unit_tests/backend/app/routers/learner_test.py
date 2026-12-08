@@ -89,10 +89,10 @@ def test_sandbox_submission_progress_and_leaderboard_routes():
         assert client.post("/sql/explain", json={"question_id": 15, "sql": "SELECT 1"}).status_code == 200
         m_exp.assert_called_once_with("CONN", 15, "SELECT 1")
 
-    with patch.object(learner_router, "begin", _fake_begin), patch.object(learner_router.sub_svc, "ai_coach_assist", return_value={"reply": "ok"}) as m_ai:
+    with patch.object(learner_router.sub_svc, "ai_coach_assist", return_value={"reply": "ok"}) as m_ai:
         r = client.post("/sql/ai-coach", json={"question_id": 15, "sql": "SELECT 1", "mode": "review", "prompt": "check", "error_context": "err"})
         assert r.status_code == 200
-        m_ai.assert_called_once_with("CONN", 15, "SELECT 1", "review", "check", "err")
+        m_ai.assert_called_once_with(None, 15, "SELECT 1", "review", "check", "err")
 
     with patch.object(learner_router, "begin", _fake_begin), patch.object(learner_router.sub_svc, "submit_query", return_value={"passed": True}) as m_sub:
         assert client.post("/submissions", json={"question_id": 15, "sql": "SELECT 1"}).status_code == 200

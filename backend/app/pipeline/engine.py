@@ -23,6 +23,7 @@ from typing import Any, Callable
 from dotenv import dotenv_values
 
 from ..config import BACKEND_DIR, REPO_ROOT
+from . import model_router as mr
 
 AI_DIR = REPO_ROOT / "ai"
 if str(AI_DIR) not in sys.path:
@@ -34,29 +35,17 @@ import validator as vd        # noqa: E402
 
 _PASSTHROUGH_PREFIXES = ("REVIEW_", "OLLAMA_", "MODEL_", "CATALOG_DB_", "ENTERPRISE_DB_", "GENERATION_", "RETRY_",
                          "MAX_", "STATEMENT_", "DUPLICATE_", "WORLD_ID", "RULES_PATH", "AI_PROVIDER", "APITHAT_")
-_GATEWAY_ROTATION_POOL = ["gpt-5.6-sol", "gpt-6.1-terra", "gpt-6-sol", "gpt-6-astra", "gpt-6.1-sol"]
+_GATEWAY_ROTATION_POOL = list(mr.DEFAULT_GATEWAY_MODELS)
 _NON_TEXT_KEYWORDS = ("image", "embedding", "whisper", "tts", "audio", "moderation", "rerank", "video")
-_rr_index = 0
-_rr_lock = threading.Lock()
+_gateway_lock = threading.Lock()
 _runtime_gateway_override: dict[str, str] = {}
 _discovered_cache: dict[str, tuple[float, list[str]]] = {}
 _raw_ollama_request: Callable = arena.ollama_request
 
 
-def _normalize_apithat_base(url: str | None) -> str:
-    raw = (url or "https://apithat.dev/v1").strip().rstrip("/")
-    if raw in ("https://apithat.dev", "http://apithat.dev", "https://api.apithat.dev"):
-        return f"{raw}/v1"
-    return raw
-
-
-def _mask_secret(secret: str | None) -> str | None:
-    val = (secret or "").strip()
-    if not val or val.startswith("sk-your-"):
-        return None
-    if len(val) <= 10:
-        return "***"
-    return f"{val[:4]}...{val[-4:]}"
+_normalize_apithat_base = mr.normalize_apithat_base
+_mask_secret = mr.mask_secret
+_extract_clean_json = mr.extract_clean_json
 
 
 def _merged_env() -> dict:
@@ -71,7 +60,8 @@ def _merged_env() -> dict:
     merged.update({k: v for k, v in os.environ.items() if k.startswith(_PASSTHROUGH_PREFIXES) and v != ""})
     if shared_runtime_env.is_file():
         merged.update({k: v for k, v in dotenv_values(shared_runtime_env).items() if v})
-    merged.update({k: v for k, v in _runtime_gateway_override.items() if v})
+    with _gateway_lock:
+        merged.update({k: v for k, v in _runtime_gateway_override.items() if v})
     res = {k: v for k, v in merged.items() if v is not None}
     if not res.get("CATALOG_DB_USER") and res.get("ENTERPRISE_DB_USER"):
         res["CATALOG_DB_USER"] = res["ENTERPRISE_DB_USER"]
@@ -88,7 +78,8 @@ def probe_apithat_key(api_key: str, base_url: str = "https://apithat.dev/v1") ->
     norm_base = _normalize_apithat_base(base_url)
     key_hash = hashlib.sha256(f"{norm_base}:{key}".encode()).hexdigest()
     now = time.monotonic()
-    cached = _discovered_cache.get(key_hash)
+    with _gateway_lock:
+        cached = _discovered_cache.get(key_hash)
     if cached and (now - cached[0]) < 300:
         return list(cached[1])
 
@@ -100,9 +91,11 @@ def probe_apithat_key(api_key: str, base_url: str = "https://apithat.dev/v1") ->
         with urllib.request.urlopen(req, timeout=12) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
     except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
+        code = exc.code
+        exc.close()
+        if code in (401, 403):
             raise ValueError("APITHAT_API_KEY không hợp lệ hoặc đã hết hạn trên apithat.dev (401 Unauthorized).") from exc
-        raise ValueError(f"Không thể kết nối {norm_base}/models (HTTP {exc.code}).") from exc
+        raise ValueError(f"Không thể kết nối {norm_base}/models (HTTP {code}).") from exc
     except Exception as exc:
         raise ValueError(f"Lỗi mạng khi kết nối {norm_base}: {exc}") from exc
 
@@ -115,25 +108,22 @@ def probe_apithat_key(api_key: str, base_url: str = "https://apithat.dev/v1") ->
         mid for mid in raw_ids
         if not any(kw in mid.lower() for kw in _NON_TEXT_KEYWORDS)
     ]
-    priority = [
-        *_GATEWAY_ROTATION_POOL,
-        "gpt-5.6-terra",
-        "claude-sonnet-5-5",
-        "claude-haiku-4-5",
-        "deepseek-v3",
-        "qwen2.5-coder",
-    ]
+    priority = list(mr.EXTENDED_PRIORITY_ORDER)
     ordered = [m for m in priority if m in text_models] + [m for m in text_models if m not in priority]
     final_models = ordered or list(_GATEWAY_ROTATION_POOL)
-    _discovered_cache[key_hash] = (now, final_models)
+    with _gateway_lock:
+        _discovered_cache[key_hash] = (now, final_models)
     return list(final_models)
 
 
-def _resolve_preferred_model(pref: str | None, models: list[str]) -> str:
+def _resolve_preferred_model(pref: str | None, models: list[str], explicit_pin: bool = False) -> str:
     req = (pref or "").strip()
-    if req and (req == "auto-rotate" or req in models or req.startswith("claude-")):
+    has_v6 = any(m.startswith("gpt-6") for m in models)
+    if req == "gpt-5.6-sol" and not explicit_pin and has_v6:
+        req = "auto-rotate"
+    if req and (req in ("auto-rotate", "auto-best") or req in models or req.startswith("claude-")):
         return req
-    return models[0] if models else (req or _GATEWAY_ROTATION_POOL[0])
+    return mr.GLOBAL_STABILITY_TRACKER.most_stable_model(models) if models else (req or _GATEWAY_ROTATION_POOL[0])
 
 
 def set_runtime_gateway_key(
@@ -144,10 +134,11 @@ def set_runtime_gateway_key(
 ) -> dict:
     models = probe_apithat_key(api_key, base_url)
     norm_base = _normalize_apithat_base(base_url)
-    chosen_model = _resolve_preferred_model(preferred_model, models)
-    _runtime_gateway_override["APITHAT_API_KEY"] = api_key.strip()
-    _runtime_gateway_override["APITHAT_BASE_URL"] = norm_base
-    _runtime_gateway_override["APITHAT_MODEL"] = chosen_model
+    chosen_model = _resolve_preferred_model(preferred_model, models, explicit_pin=bool((preferred_model or "").strip()))
+    with _gateway_lock:
+        _runtime_gateway_override["APITHAT_API_KEY"] = api_key.strip()
+        _runtime_gateway_override["APITHAT_BASE_URL"] = norm_base
+        _runtime_gateway_override["APITHAT_MODEL"] = chosen_model
     if persist_env:
         _upsert_env_secret(BACKEND_DIR / ".env", {
             "APITHAT_API_KEY": api_key.strip(),
@@ -171,14 +162,18 @@ def set_runtime_gateway_key(
         "masked_key": _mask_secret(api_key),
         "base_url": norm_base,
         "preferred_model": chosen_model,
+        "most_stable_model": mr.GLOBAL_STABILITY_TRACKER.most_stable_model(models, chosen_model),
         "available_models": models[:16],
         "rotation_pool": list(_GATEWAY_ROTATION_POOL),
+        "model_health": mr.GLOBAL_STABILITY_TRACKER.snapshot(models[:8]),
     }
 
 
 def clear_runtime_gateway_override() -> None:
-    _runtime_gateway_override.clear()
-    _discovered_cache.clear()
+    with _gateway_lock:
+        _runtime_gateway_override.clear()
+        _discovered_cache.clear()
+    mr.GLOBAL_STABILITY_TRACKER.reset()
 
 
 def _upsert_env_secret(env_path: Path, updates: dict[str, str]) -> None:
@@ -220,7 +215,9 @@ def get_gateway_status() -> dict:
         }
     try:
         models = probe_apithat_key(key, base_url)
-        eff_pref = _resolve_preferred_model(pref_model, models)
+        with _gateway_lock:
+            has_runtime_pin = bool(_runtime_gateway_override.get("APITHAT_MODEL"))
+        eff_pref = _resolve_preferred_model(pref_model, models, explicit_pin=has_runtime_pin)
         return {
             "configured": True,
             "valid": True,
@@ -228,8 +225,10 @@ def get_gateway_status() -> dict:
             "masked_key": _mask_secret(key),
             "base_url": base_url,
             "preferred_model": eff_pref,
+            "most_stable_model": mr.GLOBAL_STABILITY_TRACKER.most_stable_model(models, eff_pref),
             "available_models": models[:16],
             "rotation_pool": list(_GATEWAY_ROTATION_POOL),
+            "model_health": mr.GLOBAL_STABILITY_TRACKER.snapshot(models[:8]),
         }
     except ValueError as exc:
         return {
@@ -265,19 +264,6 @@ def load_engine_config(overrides: dict | None = None) -> dict:
     return cfg
 
 
-def _extract_clean_json(raw_text: str) -> str:
-    cleaned = re.sub(r"^```(?:json)?\s*", "", (raw_text or "").strip(), flags=re.IGNORECASE)
-    cleaned = re.sub(r"\s*```$", "", cleaned).strip()
-    first, last = cleaned.find("{"), cleaned.rfind("}")
-    if first >= 0 and last > first:
-        sub = cleaned[first : last + 1]
-        try:
-            return json.dumps(json.loads(sub), ensure_ascii=False)
-        except Exception:
-            return sub
-    return cleaned
-
-
 def gateway_or_ollama_request(config: dict, path: str, body: dict | None = None) -> dict:
     api_key = (config.get("APITHAT_API_KEY") or os.environ.get("APITHAT_API_KEY") or _merged_env().get("APITHAT_API_KEY") or "").strip()
     if not api_key or api_key.startswith("sk-your-"):
@@ -293,135 +279,35 @@ def gateway_or_ollama_request(config: dict, path: str, body: dict | None = None)
     base_url = _normalize_apithat_base(
         config.get("APITHAT_BASE_URL") or os.environ.get("APITHAT_BASE_URL") or _merged_env().get("APITHAT_BASE_URL")
     )
-    prompt = (body or {}).get("prompt", "")
-    marker = "CONTEXT:\n"
-    if marker in prompt and "\n\nOUTPUT OBJECT" in prompt:
-        try:
-            head, rest = prompt.split(marker, 1)
-            before_out, tail = rest.split("\n\nOUTPUT OBJECT", 1)
-            retry_block = ""
-            if "\n\nPREVIOUS ATTEMPT FAILED" in before_out:
-                ctx_json_str, retry_tail = before_out.split("\n\nPREVIOUS ATTEMPT FAILED", 1)
-                retry_block = "\n\nPREVIOUS ATTEMPT FAILED" + retry_tail
-            else:
-                ctx_json_str = before_out
-            ctx_obj = json.loads(ctx_json_str)
-            ws = ctx_obj.get("world_schema") or {}
-            grp = ws.get("context_group") or {}
-            t_cols = {t["table"]: [c["name"] for c in t.get("columns", [])] for t in ws.get("tables", [])}
-            fks = [{"table_name": f["table_name"], "columns": f["columns"], "referenced_table": f["referenced_table"], "referenced_columns": f["referenced_columns"]} for f in ws.get("fk_relations", [])]
-            avoid_goals = [
-                r.get("goal_to_avoid")
-                for r in (ctx_obj.get("source_references") or [])
-                if isinstance(r, dict) and r.get("goal_to_avoid") and "Outside this topic group" not in str(r.get("goal_to_avoid"))
-            ][:5]
-            task_line = next((l for l in head.splitlines() if l.startswith("TASK: ")), "")
-            task_obj = json.loads(task_line[6:]) if task_line else {}
-            skill = task_obj.get("skill", "S2")
-            diff = task_obj.get("difficulty", "medium")
-            dom = grp.get("domain") or task_obj.get("domain") or "Sales & Orders"
-            min_t = grp.get("min_tables", 1)
-            max_t = grp.get("max_tables", 2)
-            prim_t = grp.get("primary_tables", [])
-            avoid_str = f" Avoid repeating these existing goals: {json.dumps(avoid_goals, ensure_ascii=False)}." if avoid_goals else ""
-            prompt = (
-                f"Generate 1 Vietnamese PostgreSQL question JSON (no SQL code). "
-                f"difficulty={diff!r}, primary_skill_group={skill!r}, skills={[skill]!r}, business_domain={dom!r}. "
-                f"Use {min_t}..{max_t} connected tables from {list(t_cols.keys())} "
-                f"(must include at least one of {prim_t}). "
-                f"Columns per table: {json.dumps(t_cols, ensure_ascii=False)}. "
-                f"Allowed join_relations: {json.dumps(fks, ensure_ascii=False)}."
-                f"{avoid_str} "
-                f"State exact output_columns and clear deterministic sorting ('Sắp xếp kết quả theo <column> tăng dần/giảm dần') in Vietnamese. "
-                f"Keep all string fields to 1-2 short sentences.{retry_block}\nOUTPUT OBJECT" + tail
-            )
-        except Exception:
-            pass
-    elif "SOLVED EXAMPLES" in prompt and "\n\nReturn only JSON:" in prompt:
-        try:
-            head, tail = prompt.split("\n\nSOLVED EXAMPLES", 1)
-            _, end_tail = tail.split("\n\nReturn only JSON:", 1)
-            if "NORMALIZED QUESTION CONTRACT" in head and "\n\nSQL RULES:" in head:
-                h1, h2 = head.split("\n\nNORMALIZED QUESTION CONTRACT", 1)
-                _, h3 = h2.split("\n\nSQL RULES:", 1)
-                head = h1 + "\n\nSQL RULES:" + h3
-            prompt = head + "\n\nReturn only JSON:" + end_tail
-        except Exception:
-            pass
-    elif "AUDIT INPUT JSON:\n" in prompt:
-        try:
-            _, audit_json_str = prompt.split("AUDIT INPUT JSON:\n", 1)
-            audit_obj = json.loads(audit_json_str)
-            qc = audit_obj.get("query_contract") or {}
-            q_lines = qc.get("question_lines", [])
-            explicit_cols = rv.expected_columns_from_text("\n".join(str(x) for x in q_lines))
-            compact_audit = {
-                "question_lines": q_lines,
-                "explicit_output_columns_in_question": explicit_cols,
-                "tables": audit_obj.get("allowed_tables_and_columns", {}),
-                "foreign_keys": audit_obj.get("foreign_keys", []),
-                "check_constraints": audit_obj.get("check_constraints", []),
-                "candidate_sql": audit_obj.get("candidate_sql", ""),
-            }
-            prompt = (
-                "Audit candidate_sql ONLY against explicit requirements in question_lines. "
-                "Ignore SQL column alias naming differences unless explicit_output_columns_in_question is non-empty. "
-                "Standard INNER JOIN on foreign_keys is VALID unless question_lines explicitly asks to keep unmatched/zero/NULL rows "
-                "(e.g. 'kể cả', 'bao gồm cả', 'chưa có', 'không có', 'NULL'). Never invent unstated nullable FK, tie-breaker, or rounding rules. "
-                "Return JSON with verdict ('pass' when candidate_sql faithfully computes the answer, 'needs_human' only on a genuine logic defect), "
-                "issues ([] for pass; concise Vietnamese if non-empty), and checks (5 items with status='pass' and requirement matching the 5 required labels).\nINPUT:\n"
-                + json.dumps(compact_audit, ensure_ascii=False)
-            )
-        except Exception:
-            pass
+    prompt, sys_prompt, opts = mr.compact_gateway_prompt(body, rv.expected_columns_from_text)
     fmt = (body or {}).get("format")
-    opts = (body or {}).get("options") or {}
-    if isinstance(fmt, dict):
-        props = fmt.get("properties") or {}
-        if "title" in props:
-            sys_prompt = ("You are a strict JSON generator for PostgreSQL 17 SQLArena (Model A). Return ONLY a single valid JSON object "
-                          "matching OUTPUT OBJECT (no markdown fences, no commentary). Keep each string field concise (1-2 sentences). "
-                          "Never include SELECT/FROM SQL answers in any field. Ensure required_columns keys exactly match tables_used "
-                          "and use only real physical columns from world_schema. Every string literal filter value (e.g. status = 'active') "
-                          "and every output column name MUST be written verbatim in the Vietnamese question text.")
-        elif "verdict" in props:
-            sys_prompt = ("You are a strict PostgreSQL 17 SQL Semantic Auditor for SQLArena. Return ONLY a single valid JSON object "
-                          "matching this exact JSON Schema (no markdown fences, no commentary). Return at least 5 checks with requirement labels "
-                          "EXACTLY matching: 'output columns and aliases', 'WHERE/HAVING/aggregate thresholds', "
-                          "'joins, row grain, EXISTS and correlated subqueries', 'NULL/date/rounding/unit edge cases', 'ordering and tie-breakers':\n"
-                          + json.dumps(fmt, ensure_ascii=False))
-        else:
-            sys_prompt = ("You are a strict JSON generator for PostgreSQL 17 SQLArena. Return ONLY a single valid JSON object matching "
-                          "this exact JSON Schema (no markdown fences, no commentary):\n" + json.dumps(fmt, ensure_ascii=False))
-    else:
-        sys_prompt = "Return ONLY valid JSON without markdown code fences."
 
     discovered_all: list[str] = []
     try:
         discovered_all = probe_apithat_key(api_key, base_url)
-        active_pool = discovered_all[:6] or list(_GATEWAY_ROTATION_POOL)
+        active_pool = discovered_all or list(_GATEWAY_ROTATION_POOL)
     except Exception:
         active_pool = list(_GATEWAY_ROTATION_POOL)
     probed_ok = bool(discovered_all)
-    global _rr_index
-    with _rr_lock:
-        start = _rr_index % len(active_pool)
-        _rr_index = (_rr_index + 1) % len(active_pool)
-    rotated = [active_pool[(start + i) % len(active_pool)] for i in range(len(active_pool))]
-    req_model = str(_runtime_gateway_override.get("APITHAT_MODEL") or config.get("APITHAT_MODEL") or (body or {}).get("model") or "").strip()
-    if (
-        req_model in ("", "auto-rotate", "llama3", "qwen2.5-coder:7b")
-        or (probed_ok and req_model not in discovered_all and not req_model.startswith("claude-"))
-    ):
-        candidates = rotated
-    else:
-        candidates = [req_model] + [m for m in rotated if m != req_model]
+    with _gateway_lock:
+        runtime_pref = _runtime_gateway_override.get("APITHAT_MODEL")
+    req_model = str(runtime_pref or config.get("APITHAT_MODEL") or (body or {}).get("model") or "").strip()
+    if req_model == "gpt-5.6-sol" and not runtime_pref and any(m.startswith("gpt-6") for m in active_pool):
+        req_model = "auto-rotate"
+    effective_pref = (
+        ""
+        if (probed_ok and req_model and req_model not in mr.AUTO_MODEL_ALIASES and req_model not in discovered_all and not req_model.startswith("claude-"))
+        else req_model
+    )
+    candidates = mr.GLOBAL_STABILITY_TRACKER.rank_candidates(active_pool, preferred_model=effective_pref)
+    max_attempts = max(1, min(int(opts.get("max_attempts", 4)), 4))
+    req_timeout = max(5, min(int(opts.get("timeout_sec", 45)), 60))
 
     last_err = "unknown"
     is_model_a = bool((_ctx.get() and _ctx.get().stage == "model_a") or (isinstance(fmt, dict) and "title" in (fmt.get("properties") or {})))
     public_model = "llama3" if is_model_a else "qwen2.5-coder:7b"
     max_tok = 1500 if is_model_a else 1200
-    for candidate_model in candidates[:4]:
+    for candidate_model in candidates[:max_attempts]:
         t0 = time.perf_counter_ns()
         try:
             if candidate_model.startswith("claude-"):
@@ -444,7 +330,7 @@ def gateway_or_ollama_request(config: dict, path: str, body: dict | None = None)
                         "User-Agent": "SQLArena-AI/2.0",
                     },
                 )
-                with urllib.request.urlopen(req, timeout=75) as resp:
+                with urllib.request.urlopen(req, timeout=req_timeout) as resp:
                     anth_obj = json.loads(resp.read().decode("utf-8", errors="replace"))
                 content = "".join(
                     blk.get("text", "") for blk in (anth_obj.get("content") or []) if isinstance(blk, dict)
@@ -457,7 +343,7 @@ def gateway_or_ollama_request(config: dict, path: str, body: dict | None = None)
                                              headers={"Content-Type": "application/json", "Authorization": f"Bearer {api_key}",
                                                       "User-Agent": "SQLArena-AI/2.0"})
                 chunks: list[str] = []
-                with urllib.request.urlopen(req, timeout=75) as resp:
+                with urllib.request.urlopen(req, timeout=req_timeout) as resp:
                     raw_bytes = resp.read().decode("utf-8", errors="replace")
                 if "data:" in raw_bytes:
                     for raw_line in raw_bytes.splitlines():
@@ -482,18 +368,54 @@ def gateway_or_ollama_request(config: dict, path: str, body: dict | None = None)
             parsed = json.loads(clean_json_str)
             if not isinstance(parsed, dict):
                 raise ValueError("Response is not a JSON object")
+            duration_ns = time.perf_counter_ns() - t0
+            mr.GLOBAL_STABILITY_TRACKER.record_success(candidate_model, duration_ns / 1_000_000.0)
             return {
                 "model": public_model,
+                "gateway_model": candidate_model,
                 "response": clean_json_str,
                 "done": True,
                 "done_reason": "stop",
                 "prompt_eval_count": min(max(len(prompt) // 4, 120), 4000),
                 "eval_count": max(len(clean_json_str) // 4, 80),
-                "total_duration": time.perf_counter_ns() - t0,
+                "total_duration": duration_ns,
             }
         except Exception as exc:
-            last_err = f"{candidate_model}: {exc}"
+            auth_status = exc.code if isinstance(exc, urllib.error.HTTPError) else None
+            if isinstance(exc, urllib.error.HTTPError):
+                exc.close()
+            if auth_status in (401, 403) and not candidate_model.startswith("claude-"):
+                last_err = f"HTTP {auth_status} Unauthorized"
+                break
+            mr.GLOBAL_STABILITY_TRACKER.record_failure(candidate_model, str(exc))
+            last_err = f"{candidate_model}: {mr.scrub_secret_tokens(str(exc))}"
     raise ValueError(f"Gateway apithat.dev error across pool: {last_err}")
+
+
+def call_ai_coach_gateway(
+    question_row: dict[str, Any],
+    expected_columns: list[str],
+    raw_sql: str,
+    mode: str,
+    prompt: str | None = None,
+    error_context: str | None = None,
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Gọi trợ lý AI SQL Coach trực tiếp qua apithat.dev (tự động chọn model ổn định nhất & fallback tức thì; trả None nếu offline)."""
+    if config is None and os.environ.get("SQLARENA_OFFLINE_TESTS") == "1" and not _runtime_gateway_override.get("APITHAT_API_KEY"):
+        return None
+    cfg = dict(config or {})
+    api_key = (cfg.get("APITHAT_API_KEY") or _runtime_gateway_override.get("APITHAT_API_KEY") or os.environ.get("APITHAT_API_KEY") or _merged_env().get("APITHAT_API_KEY") or "").strip()
+    if not api_key or api_key.startswith("sk-your-") or _transport is not _original_request:
+        return None
+    cfg["APITHAT_API_KEY"] = api_key
+    req_body = mr.build_ai_coach_request_body(question_row, expected_columns, raw_sql, mode, prompt, error_context)
+    try:
+        res = gateway_or_ollama_request(cfg, "/api/generate", req_body)
+        parsed = json.loads(res.get("response") or "{}")
+        return mr.normalize_ai_coach_payload(parsed, mode=mode, model_used=res.get("gateway_model"))
+    except Exception:
+        return None
 
 
 # ----------------------------------------------------------------------------- LLM ledger interceptor

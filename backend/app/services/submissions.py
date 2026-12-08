@@ -17,8 +17,9 @@ from sqlalchemy import Connection
 from urllib.parse import urlparse
 
 from ..config import get_settings
-from ..db import ex, q, q1
+from ..db import begin, ex, q, q1
 from ..errors import ApiError, bad_request, not_found
+from ..pipeline import engine as eng
 
 TIMEOUT_MS = int(os.environ.get("STATEMENT_TIMEOUT_MS", str(get_settings().statement_timeout_ms)))
 MAX_RESULT_ROWS = int(os.environ.get("MAX_RESULT_ROWS", str(get_settings().max_result_rows)))
@@ -428,30 +429,50 @@ def question_submissions(conn: Connection, user_id: int | None, question_id: int
 
 
 def ai_coach_assist(
-    conn: Connection,
+    conn: Connection | None,
     question_id: int,
     raw_sql: str,
     mode: str = "review",
     prompt: str | None = None,
     error_context: str | None = None,
 ) -> dict:
-    q_row = _require_published_question(conn, question_id)
+    if conn is None:
+        with begin() as short_conn:
+            q_row = _require_published_question(short_conn, question_id)
+            tc_row = q1(
+                short_conn,
+                "SELECT expected_result FROM live.test_cases WHERE question_id=:q ORDER BY test_id LIMIT 1",
+                q=question_id,
+            )
+    else:
+        q_row = _require_published_question(conn, question_id)
+        tc_row = q1(
+            conn,
+            "SELECT expected_result FROM live.test_cases WHERE question_id=:q ORDER BY test_id LIMIT 1",
+            q=question_id,
+        )
 
     tables = q_row.get("tables_used") or ["employees"]
     primary_tbl = tables[0] if tables else "employees"
     join_tbl = tables[1] if len(tables) > 1 else None
     up_sql = (raw_sql or "").upper()
     skills = set(q_row.get("skill_ids") or [])
-    tc_row = q1(
-        conn,
-        "SELECT expected_result FROM live.test_cases WHERE question_id=:q ORDER BY test_id LIMIT 1",
-        q=question_id,
-    )
     exp = tc_row["expected_result"] if tc_row else {}
     if isinstance(exp, str):
         exp = json.loads(exp)
     exp_cols = exp.get("columns") or ["*"]
     col_str = ", ".join(exp_cols)
+
+    live_coach = eng.call_ai_coach_gateway(
+        question_row=q_row,
+        expected_columns=exp_cols,
+        raw_sql=raw_sql,
+        mode=mode,
+        prompt=prompt,
+        error_context=error_context,
+    )
+    if live_coach:
+        return {"question_id": question_id, **live_coach}
 
     # Skeleton SQL template tailored to question metadata
     skel_lines = [f"SELECT {col_str}", f"FROM {primary_tbl} t1"]

@@ -178,7 +178,7 @@ class GenerationRunner:
                     self._bump(job, "failed_count")
                     job["failed_count"] += 1
                     if infra_streak >= 2:
-                        return self._finish(job, "failed", f"system: AI Gateway / Model A không phản hồi — {outcome['error'][:300]}")
+                        return self._finish(job, "failed", f"system: AI Gateway / Model sinh đề không phản hồi — {outcome['error'][:300]}")
         return self._finish(job, "done", None)
 
     # ------------------------------------------------------------------ slot

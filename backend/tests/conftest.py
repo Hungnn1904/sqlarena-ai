@@ -25,6 +25,7 @@ os.environ.setdefault("ENTERPRISE_DB_USER", os.environ.get("TEST_ENTERPRISE_USER
 os.environ.setdefault("ENTERPRISE_DB_PASSWORD", os.environ.get("TEST_ENTERPRISE_PASSWORD", "ro_pass"))
 os.environ.setdefault("CATALOG_DB_USER", os.environ.get("TEST_CATALOG_USER", "postgres"))
 os.environ.setdefault("CATALOG_DB_PASSWORD", os.environ.get("TEST_CATALOG_PASSWORD", "postgres"))
+os.environ.setdefault("SQLARENA_OFFLINE_TESTS", "1")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -62,8 +63,10 @@ def clean():
         conn.exec_driver_sql("DELETE FROM core.system_settings")
         from app.services import settings_registry
         settings_registry.ensure_defaults(conn)
+    eng.clear_runtime_gateway_override()
     eng.set_transport(None)
     yield
+    eng.clear_runtime_gateway_override()
     eng.set_transport(None)
 
 
