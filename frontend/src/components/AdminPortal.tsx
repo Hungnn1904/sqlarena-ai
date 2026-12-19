@@ -553,10 +553,14 @@ export default function AdminPortal({
     const poll = setInterval(() => {
       loadJobs();
       loadDrafts();
+      loadReadyQuestions();
+      loadAllBankQuestions();
     }, 2000);
     return () => {
       clearInterval(tick);
       clearInterval(poll);
+      loadReadyQuestions();
+      loadAllBankQuestions();
     };
   }, [shouldPollPipeline, activeRunningJob?.job_id, activeRunningJob?.status, isAdmin]);
 
@@ -1357,7 +1361,7 @@ export default function AdminPortal({
               activeTab === 'bank' ? 'font-bold text-brand' : ''
             }`}
           >
-            4. Ngân hàng đề ({allBankQuestions.length} tổng kho)
+            4. Ngân hàng đề ({Math.max(allBankQuestions.length, rawApprovedPool.length)} tổng kho)
           </button>
         </div>
       </div>
