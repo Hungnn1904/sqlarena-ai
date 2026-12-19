@@ -141,6 +141,7 @@ interface UnifiedApprovedItem {
   title: string;
   difficulty: number;
   tables_used: string[];
+  in_weekly_set: boolean;
   in_published_set: boolean;
 }
 
@@ -895,6 +896,7 @@ export default function AdminPortal({
         title: q.title,
         difficulty: Number(q.difficulty || 1),
         tables_used: Array.isArray(q.tables_used) ? q.tables_used : [],
+        in_weekly_set: Boolean(q.in_weekly_set || q.in_published_set),
         in_published_set: Boolean(q.in_published_set),
         weekly_position: wpos,
       });
@@ -921,6 +923,7 @@ export default function AdminPortal({
           title: d.title || `Bản nháp #${did}`,
           difficulty: Number(d.difficulty || 1),
           tables_used: Array.isArray(d.tables_used) ? d.tables_used : [],
+          in_weekly_set: Boolean(d.weekly_position),
           in_published_set: Boolean(d.weekly_position),
           weekly_position: Number(d.weekly_position || 0),
         });
@@ -929,7 +932,7 @@ export default function AdminPortal({
     return items;
   })();
 
-  const rawUnassignedPool = rawApprovedPool.filter((it) => !it.in_published_set);
+  const rawUnassignedPool = rawApprovedPool.filter((it) => !it.in_published_set && !it.in_weekly_set);
   const rawOnShelfPool = rawApprovedPool.filter((it) => it.in_published_set);
 
   const filterPoolItems = (list: typeof rawApprovedPool): UnifiedApprovedItem[] => {
@@ -960,6 +963,11 @@ export default function AdminPortal({
 
   const groupItems = (groupDetail?.items || []).map(normalizeGroupItem);
   const groupItemIdSet = new Set(groupItems.map((it: any) => it.question_id));
+  const otherDraftGroupItemIdSet = new Set(
+    draftGroups
+      .filter((g: any) => g.group_id !== groupDetail?.group_id)
+      .flatMap((g: any) => (g.items || []).map((it: any) => Number(it.question_id)))
+  );
   const isSelectedGroupEditable = groupDetail?.status === 'draft';
 
   const splitKeysToIds = (keys: string[]) => {
@@ -2761,7 +2769,14 @@ export default function AdminPortal({
                     <button
                       type="button"
                       onClick={() => {
-                        const allKeys = unifiedApprovedPool.map((item) => item.key);
+                        const allKeys = unifiedApprovedPool
+                          .filter(
+                            (item) =>
+                              item.question_id === null ||
+                              (!groupItemIdSet.has(item.question_id) &&
+                                !otherDraftGroupItemIdSet.has(item.question_id))
+                          )
+                          .map((item) => item.key);
                         const allSelected =
                           allKeys.length > 0 &&
                           allKeys.every((k) => pickedApprovedKeys.includes(k));
@@ -2812,14 +2827,19 @@ export default function AdminPortal({
                     const checked = pickedApprovedKeys.includes(item.key);
                     const alreadyInGroup =
                       item.question_id !== null && groupItemIdSet.has(item.question_id);
+                    const alreadyInOtherGroup =
+                      item.question_id !== null &&
+                      !alreadyInGroup &&
+                      otherDraftGroupItemIdSet.has(item.question_id);
+                    const lockedInDraftGroup = alreadyInGroup || alreadyInOtherGroup;
                     const diff = DIFF_LABELS[item.difficulty] || DIFF_LABELS[1];
                     const preview = item.question_id ? previewCache[item.question_id] : null;
                     return (
                       <div
                         key={item.key}
-                        draggable={approvedShelfTab === 'unassigned'}
+                        draggable={approvedShelfTab === 'unassigned' && !lockedInDraftGroup}
                         onDragStart={(e) => {
-                          if (approvedShelfTab !== 'unassigned') return;
+                          if (approvedShelfTab !== 'unassigned' || lockedInDraftGroup) return;
                           e.dataTransfer.setData('text/plain', item.key);
                           e.dataTransfer.effectAllowed = 'copy';
                           setDraggingApprovedKey(item.key);
@@ -2838,6 +2858,7 @@ export default function AdminPortal({
                               <input
                                 type="checkbox"
                                 checked={checked}
+                                disabled={lockedInDraftGroup}
                                 onChange={() =>
                                   setPickedApprovedKeys((prev) =>
                                     prev.includes(item.key)
@@ -2846,11 +2867,19 @@ export default function AdminPortal({
                                   )
                                 }
                                 aria-label={`Chọn câu hỏi ${item.key}`}
-                                className="mt-1 w-4 h-4 accent-[var(--green)] cursor-pointer shrink-0"
+                                className="mt-1 w-4 h-4 accent-[var(--green)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
                               />
                               <div
-                                className="mt-0.5 text-muted cursor-grab active:cursor-grabbing shrink-0"
-                                title="Kéo thả sang khung Nhóm đề bên phải"
+                                className={`mt-0.5 text-muted shrink-0 ${
+                                  lockedInDraftGroup
+                                    ? 'opacity-30 cursor-not-allowed'
+                                    : 'cursor-grab active:cursor-grabbing'
+                                }`}
+                                title={
+                                  lockedInDraftGroup
+                                    ? 'Câu hỏi này đã được gom vào nhóm nháp'
+                                    : 'Kéo thả sang khung Nhóm đề bên phải'
+                                }
                               >
                                 <GripVertical className="w-4 h-4" />
                               </div>
@@ -2904,6 +2933,10 @@ export default function AdminPortal({
                               (alreadyInGroup ? (
                                 <span className="px-2.5 py-1 rounded-lg badge-easy text-xs font-semibold whitespace-nowrap">
                                   Đã gom
+                                </span>
+                              ) : alreadyInOtherGroup ? (
+                                <span className="px-2.5 py-1 rounded-lg badge-medium text-xs font-semibold whitespace-nowrap">
+                                  Đã ở nhóm khác
                                 </span>
                               ) : (
                                 <button
@@ -3086,11 +3119,11 @@ export default function AdminPortal({
                     </div>
 
                     {groupItems.length === 0 ? (
-                      <div className="p-6 rounded-xl bg-canvas border border-line text-center text-sm text-muted">
+                      <div className="flex-1 min-h-[160px] p-6 rounded-xl bg-canvas border border-line flex items-center justify-center text-center text-sm text-muted">
                         Nhóm chưa có câu hỏi. Hãy tick chọn hoặc kéo thả từ danh sách Approved bên trái.
                       </div>
                     ) : (
-                      <div className="divide-y divide-line border border-line rounded-xl overflow-hidden max-h-[300px] overflow-y-auto">
+                      <div className="flex-1 min-h-0 divide-y divide-line border border-line rounded-xl overflow-hidden max-h-[380px] overflow-y-auto">
                         {groupItems.map((it: any, idx: number) => {
                           const diff = DIFF_LABELS[it.difficulty] || DIFF_LABELS[1];
                           return (
@@ -3157,7 +3190,7 @@ export default function AdminPortal({
                     )}
 
                     {isSelectedGroupEditable && (
-                      <div className="p-4 rounded-xl bg-soft border border-line space-y-3">
+                      <div className="mt-auto p-4 rounded-xl bg-soft border border-line space-y-3">
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                           <label
                             className={`p-2.5 rounded-xl border cursor-pointer flex items-start gap-2 text-xs ${
@@ -3235,112 +3268,124 @@ export default function AdminPortal({
             </div>
           </div>
 
-          {/* SECTION B: WEEKLY SETS MANAGEMENT & INSPECTOR */}
+          {/* SECTION B: WEEKLY SETS MANAGEMENT & INSPECTOR (Full-width stacked — zero dead void) */}
           <div className="space-y-4">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <div className="lg:col-span-5 lg:sticky lg:top-20 bg-surface border border-line rounded-xl overflow-hidden">
-                <div className="px-4 py-3.5 bg-soft border-b border-line text-sm font-bold text-ink">
+            <div className="bg-surface border border-line rounded-2xl overflow-hidden">
+              <div className="px-5 py-3.5 bg-soft border-b border-line flex flex-wrap items-center justify-between gap-2">
+                <span className="text-sm font-bold text-ink">
                   Danh sách Bộ đề tuần ({weeklySets.length})
+                </span>
+                <span className="text-xs text-muted">
+                  Bấm vào bộ đề để xem chi tiết câu hỏi ở bảng bên dưới
+                </span>
+              </div>
+              {weeklySets.length === 0 ? (
+                <div className="p-6 text-center text-sm text-muted">
+                  Chưa có bộ đề tuần nào.
                 </div>
-                <div className="divide-y divide-line max-h-[480px] overflow-y-auto">
-                  {weeklySets.length === 0 ? (
-                    <div className="p-8 text-center text-sm text-muted">
-                      Chưa có bộ đề tuần nào.
-                    </div>
-                  ) : (
-                    weeklySets.map((w) => {
-                      const active = selectedWeeklySetId === w.set_id;
-                      const badgeCls =
-                        w.status === 'published'
-                          ? 'badge-easy'
-                          : w.status === 'draft'
-                          ? 'badge-medium'
-                          : 'badge-neutral';
-                      return (
-                        <div
-                          key={w.set_id}
-                          onClick={() => inspectWeeklySet(w.set_id)}
-                          className={`p-4 cursor-pointer flex items-center justify-between gap-3 transition-colors ${
-                            active ? 'bg-soft' : 'hover:bg-canvas'
-                          }`}
-                        >
-                          <div className="min-w-0 flex-1 space-y-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-bold text-ink">
-                                Bộ #{w.set_id}: {w.title}
-                              </span>
-                              <span
-                                className={`px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${badgeCls}`}
-                              >
-                                {w.status === 'published'
-                                  ? 'Đang mở'
-                                  : w.status === 'draft'
-                                  ? 'Bản nháp'
-                                  : 'Đã đóng'}
-                              </span>
-                            </div>
-                            <div className="text-xs text-muted tabular-nums">
-                              Tuần bắt đầu: {w.week_start}
-                            </div>
+              ) : (
+                <div
+                  className={
+                    weeklySets.length === 1
+                      ? 'p-4'
+                      : 'p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[260px] overflow-y-auto'
+                  }
+                >
+                  {weeklySets.map((w) => {
+                    const active = selectedWeeklySetId === w.set_id;
+                    const badgeCls =
+                      w.status === 'published'
+                        ? 'badge-easy'
+                        : w.status === 'draft'
+                        ? 'badge-medium'
+                        : 'badge-neutral';
+                    return (
+                      <div
+                        key={w.set_id}
+                        onClick={() => inspectWeeklySet(w.set_id)}
+                        className={`p-3.5 rounded-xl border cursor-pointer flex items-center justify-between gap-3 transition-colors ${
+                          active
+                            ? 'bg-soft border-brand'
+                            : 'bg-canvas border-line hover:bg-soft/60'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-ink truncate">
+                              Bộ #{w.set_id}: {w.title}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${badgeCls}`}
+                            >
+                              {w.status === 'published'
+                                ? 'Đang mở'
+                                : w.status === 'draft'
+                                ? 'Bản nháp'
+                                : 'Đã đóng'}
+                            </span>
                           </div>
-
-                          <div
-                            className="flex items-center gap-2 shrink-0"
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            {w.status === 'draft' && (
-                              <button
-                                type="button"
-                                data-solid-btn="true"
-                                onClick={() =>
-                                  publishAdminWeeklySet(w.set_id)
-                                    .then(() => {
-                                      setMsg(`Đã phát hành bộ đề tuần #${w.set_id}.`);
-                                      loadWeekly();
-                                    })
-                                    .catch((e) =>
-                                      setErr(
-                                        extractApiError(
-                                          e,
-                                          'Không thể phát hành (hãy đóng bộ đề đang mở trước)'
-                                        )
-                                      )
-                                    )
-                                }
-                                className="btn-primary px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
-                              >
-                                Phát hành
-                              </button>
-                            )}
-                            {w.status === 'published' && (
-                              <button
-                                type="button"
-                                data-solid-btn="true"
-                                onClick={() =>
-                                  closeAdminWeeklySet(w.set_id)
-                                    .then(() => {
-                                      setMsg(`Đã đóng bộ đề tuần #${w.set_id}.`);
-                                      loadWeekly();
-                                    })
-                                    .catch((e) =>
-                                      setErr(extractApiError(e, 'Không thể đóng bộ đề tuần'))
-                                    )
-                                }
-                                className="btn-danger px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
-                              >
-                                Đóng chu kỳ
-                              </button>
-                            )}
+                          <div className="text-xs text-muted tabular-nums">
+                            Tuần bắt đầu: {w.week_start}
                           </div>
                         </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
 
-              <div className="lg:col-span-7 bg-surface border border-line rounded-xl overflow-hidden">
-                <div className="px-5 py-3.5 bg-soft border-b border-line flex items-center justify-between">
+                        <div
+                          className="flex items-center gap-2 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {w.status === 'draft' && (
+                            <button
+                              type="button"
+                              data-solid-btn="true"
+                              onClick={() =>
+                                publishAdminWeeklySet(w.set_id)
+                                  .then(() => {
+                                    setMsg(`Đã phát hành bộ đề tuần #${w.set_id}.`);
+                                    loadWeekly();
+                                  })
+                                  .catch((e) =>
+                                    setErr(
+                                      extractApiError(
+                                        e,
+                                        'Không thể phát hành (hãy đóng bộ đề đang mở trước)'
+                                      )
+                                    )
+                                  )
+                              }
+                              className="btn-primary px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
+                            >
+                              Phát hành
+                            </button>
+                          )}
+                          {w.status === 'published' && (
+                            <button
+                              type="button"
+                              data-solid-btn="true"
+                              onClick={() =>
+                                closeAdminWeeklySet(w.set_id)
+                                  .then(() => {
+                                    setMsg(`Đã đóng bộ đề tuần #${w.set_id}.`);
+                                    loadWeekly();
+                                  })
+                                  .catch((e) =>
+                                    setErr(extractApiError(e, 'Không thể đóng bộ đề tuần'))
+                                  )
+                              }
+                              className="btn-danger px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
+                            >
+                              Đóng chu kỳ
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="bg-surface border border-line rounded-2xl overflow-hidden">
+              <div className="px-5 py-3.5 bg-soft border-b border-line flex items-center justify-between">
                   <h3 className="text-sm font-bold text-ink">
                     {weeklySetDetail
                       ? `Câu hỏi trong Bộ #${weeklySetDetail.set_id}: ${weeklySetDetail.title} (${
@@ -3356,16 +3401,16 @@ export default function AdminPortal({
                   </div>
                 ) : !weeklySetDetail ? (
                   <div className="p-10 text-center text-sm text-muted">
-                    Chọn một bộ đề tuần ở bên trái để xem danh sách câu hỏi.
+                    Chọn một bộ đề tuần ở thanh phía trên để xem danh sách câu hỏi.
                   </div>
                 ) : (weeklySetDetail.items || []).length === 0 ? (
                   <div className="p-10 text-center text-sm text-muted">
                     Bộ đề này hiện chưa có câu hỏi nào.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto">
+                  <div className="overflow-x-auto max-h-[460px] overflow-y-auto">
                     <table className="w-full text-left border-collapse text-sm tabular-nums">
-                      <thead>
+                      <thead className="sticky top-0 z-10">
                         <tr className="bg-canvas border-b border-line text-text2 font-semibold">
                           <th className="py-3 px-4 w-24">Mã bài</th>
                           <th className="py-3 px-4">Câu hỏi</th>
@@ -3418,7 +3463,6 @@ export default function AdminPortal({
                     </table>
                   </div>
                 )}
-              </div>
             </div>
           </div>
         </div>

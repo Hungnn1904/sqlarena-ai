@@ -26,7 +26,7 @@ def _lock_group(conn: Connection, group_id: int) -> dict:
     return grp
 
 
-def _validate_ready_questions(conn: Connection, question_ids: list[int]) -> None:
+def _validate_ready_questions(conn: Connection, question_ids: list[int], *, exclude_group_id: int | None = None) -> None:
     if not question_ids:
         return
     rows = {
@@ -46,6 +46,55 @@ def _validate_ready_questions(conn: Connection, question_ids: list[int]) -> None
         if not_ready_ids:
             problems["not_ready"] = not_ready_ids
         raise conflict("QUESTION_NOT_ELIGIBLE", "Có câu hỏi không tồn tại hoặc không ở trạng thái ready", problems)
+
+    used_ws = [
+        r["question_id"]
+        for r in q(
+            conn,
+            """SELECT wsi.question_id
+               FROM live.weekly_set_items wsi
+               JOIN live.weekly_sets ws USING (set_id)
+               WHERE wsi.question_id = ANY(:ids)
+                 AND ws.status IN ('published', 'closed')""",
+            ids=question_ids,
+        )
+    ]
+    if used_ws:
+        raise conflict(
+            "QUESTION_ALREADY_USED",
+            "Mỗi câu hỏi chỉ được xuất hiện 1 lần duy nhất và không thể lặp lại trên bộ đề tuần",
+            {"question_ids": used_ws},
+        )
+
+    if exclude_group_id is None:
+        other_grp_rows = q(
+            conn,
+            """SELECT gi.question_id
+               FROM live.question_group_items gi
+               JOIN live.question_groups g USING (group_id)
+               WHERE gi.question_id = ANY(:ids)
+                 AND g.status = 'draft'""",
+            ids=question_ids,
+        )
+    else:
+        other_grp_rows = q(
+            conn,
+            """SELECT gi.question_id
+               FROM live.question_group_items gi
+               JOIN live.question_groups g USING (group_id)
+               WHERE gi.question_id = ANY(:ids)
+                 AND g.status = 'draft'
+                 AND gi.group_id <> :ex_gid""",
+            ids=question_ids,
+            ex_gid=exclude_group_id,
+        )
+    if other_grp_rows:
+        dup_ids = list(dict.fromkeys(r["question_id"] for r in other_grp_rows))
+        raise conflict(
+            "QUESTION_ALREADY_IN_GROUP",
+            "Câu hỏi này đã được gom vào một nhóm nháp khác; mỗi câu chỉ thuộc 1 nhóm duy nhất",
+            {"question_ids": dup_ids},
+        )
 
 
 def _resolve_draft_question_ids(admin: dict, draft_ids: list[int] | None, note: str) -> list[int]:
@@ -188,7 +237,7 @@ def replace_items(conn: Connection, admin: dict, group_id: int, question_ids: li
         raise conflict("INVALID_STATE", f"Chỉ sắp xếp/thay đổi câu hỏi khi nhóm còn draft (hiện: {grp['status']})", {"status": grp["status"]})
     if len(set(question_ids)) != len(question_ids):
         raise bad_request("question_ids bị trùng lặp")
-    _validate_ready_questions(conn, question_ids)
+    _validate_ready_questions(conn, question_ids, exclude_group_id=group_id)
     ex(conn, "DELETE FROM live.question_group_items WHERE group_id=:g", g=group_id)
     for pos, qid in enumerate(question_ids, start=1):
         ex(conn, "INSERT INTO live.question_group_items (group_id, question_id, position) VALUES (:g, :q, :p)", g=group_id, q=qid, p=pos)
@@ -212,7 +261,7 @@ def add_items(admin: dict, group_id: int, question_ids: list[int] | None, draft_
             raise conflict("INVALID_STATE", f"Chỉ thêm câu hỏi khi nhóm còn draft (hiện: {grp_locked['status']})", {"status": grp_locked["status"]})
         existing = {r["question_id"] for r in q(conn, "SELECT question_id FROM live.question_group_items WHERE group_id=:g", g=group_id)}
         to_add = [qid for qid in candidate_ids if qid not in existing]
-        _validate_ready_questions(conn, to_add)
+        _validate_ready_questions(conn, to_add, exclude_group_id=group_id)
         start_pos = q1(conn, "SELECT COALESCE(MAX(position), 0) AS p FROM live.question_group_items WHERE group_id=:g", g=group_id)["p"]
         for offset, qid in enumerate(to_add, start=1):
             ex(conn, "INSERT INTO live.question_group_items (group_id, question_id, position) VALUES (:g, :q, :p)", g=group_id, q=qid, p=start_pos + offset)
@@ -298,9 +347,13 @@ def publish(conn: Connection, admin: dict, group_id: int, mode: str = "append_ac
             ids=qids,
         )
     }
-    closed_used = [qid for qid, info in existing_ws.items() if info["set_status"] == "closed"]
-    if closed_used:
-        raise conflict("QUESTION_ALREADY_USED", "Có câu hỏi đã thuộc bộ đề tuần đã đóng trước đó", {"question_ids": closed_used})
+    already_used = [qid for qid, info in existing_ws.items() if info["set_status"] in ("published", "closed")]
+    if already_used:
+        raise conflict(
+            "QUESTION_ALREADY_USED",
+            "Có câu hỏi đã từng xuất hiện trên bộ đề tuần; mỗi câu chỉ được xuất hiện 1 lần duy nhất",
+            {"question_ids": already_used},
+        )
 
     draft_set_map = {qid: info["set_id"] for qid, info in existing_ws.items() if info["set_status"] == "draft"}
 
@@ -321,14 +374,10 @@ def publish(conn: Connection, admin: dict, group_id: int, mode: str = "append_ac
         next_pos = q1(conn, "SELECT COALESCE(MAX(position), 0) AS p FROM live.weekly_set_items WHERE set_id=:s", s=sid)["p"]
         inserted_count = 0
         for qid in qids:
-            if qid in existing_ws and existing_ws[qid]["set_id"] == sid:
-                continue
             next_pos += 1
             ex(conn, "INSERT INTO live.weekly_set_items (set_id, question_id, position) VALUES (:s, :q, :p)", s=sid, q=qid, p=next_pos)
             inserted_count += 1
     elif mode == "new_weekly_set":
-        pub_set_map = {qid: info["set_id"] for qid, info in existing_ws.items() if info["set_status"] == "published"}
-        _detach_from_draft_sets(conn, pub_set_map)
         old_pub = q1(conn, "SELECT * FROM live.weekly_sets WHERE status='published' FOR UPDATE")
         if old_pub:
             for h in weekly.CLOSE_HOOKS:
@@ -337,10 +386,8 @@ def publish(conn: Connection, admin: dict, group_id: int, mode: str = "append_ac
                 conn,
                 """UPDATE live.questions SET status='archived', archived_at=now()
                    WHERE status='ready'
-                     AND question_id IN (SELECT question_id FROM live.weekly_set_items WHERE set_id=:s)
-                     AND NOT (question_id = ANY(:keep))""",
+                     AND question_id IN (SELECT question_id FROM live.weekly_set_items WHERE set_id=:s)""",
                 s=old_pub["set_id"],
-                keep=qids,
             )
             ex(conn, "UPDATE live.weekly_sets SET status='closed', closed_at=now() WHERE set_id=:s", s=old_pub["set_id"])
         _detach_from_draft_sets(conn, draft_set_map)

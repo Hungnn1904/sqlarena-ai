@@ -47,6 +47,20 @@ def test_ensure_tables_lock_group_validate_and_resolve_drafts():
             groups._validate_ready_questions(object(), [1, 2, 999])
         assert exc_info.value.details == {"not_found": [999], "not_ready": [2]}
 
+    ready_rows = [{"question_id": 1, "status": "ready"}]
+    with patch.object(groups, "q", side_effect=[ready_rows, [{"question_id": 1}]]):
+        with pytest.raises(ApiError) as e_ws_used:
+            groups._validate_ready_questions(object(), [1])
+        assert e_ws_used.value.code == "QUESTION_ALREADY_USED"
+
+    with patch.object(groups, "q", side_effect=[ready_rows, [], [{"question_id": 1}]]):
+        with pytest.raises(ApiError) as e_grp_dup:
+            groups._validate_ready_questions(object(), [1], exclude_group_id=5)
+        assert e_grp_dup.value.code == "QUESTION_ALREADY_IN_GROUP"
+
+    with patch.object(groups, "q", side_effect=[ready_rows, [], []]):
+        groups._validate_ready_questions(object(), [1], exclude_group_id=5)
+
     assert groups._resolve_draft_question_ids({"user_id": 1}, None, "note") == []
     with (
         patch.object(
@@ -255,14 +269,24 @@ def test_pick_free_week_start_detach_and_publish_modes():
             groups.publish(object(), admin, 8, mode="bad_mode")
         assert e_mode.value.status == 400
 
-    # append_active khi chưa có bộ published -> tự tạo bộ mới; bỏ qua câu đã nằm sẵn trong cùng sid
-    ws_existing = [{"question_id": 11, "set_id": 20, "set_status": "published"}, {"question_id": 12, "set_id": 9, "set_status": "draft"}]
+    # Chặn cả câu đã nằm trong bộ đề đang mở (published) — mỗi câu chỉ xuất hiện 1 lần duy nhất
+    with (
+        patch.object(groups, "_lock_group", return_value=draft_grp),
+        patch.object(groups, "q", side_effect=[items, [{"question_id": 11, "set_id": 7, "set_status": "published"}]]),
+        patch.object(groups.weekly, "_test_problems", return_value={}),
+    ):
+        with pytest.raises(ApiError) as e_pub_used:
+            groups.publish(object(), admin, 8, mode="new_weekly_set")
+        assert e_pub_used.value.code == "QUESTION_ALREADY_USED"
+
+    # append_active khi chưa có bộ published -> tự tạo bộ mới; chỉ gỡ câu từ bộ nháp draft khác
+    ws_existing = [{"question_id": 12, "set_id": 9, "set_status": "draft"}]
     with (
         patch.object(groups, "_lock_group", return_value=draft_grp),
         patch.object(groups, "q", side_effect=[items, ws_existing]),
         patch.object(groups.weekly, "_test_problems", return_value={}),
         patch.object(groups, "_pick_free_week_start", return_value=date(2026, 5, 4)),
-        patch.object(groups, "q1", side_effect=[None, {"set_id": 20, "title": "Bộ Tuần"}, {"p": 1}, {"n": 2}]),
+        patch.object(groups, "q1", side_effect=[None, {"set_id": 20, "title": "Bộ Tuần"}, {"p": 0}, {"n": 2}]),
         patch.object(groups, "ex", return_value=1),
         patch.object(groups.audit, "log"),
         patch.object(groups, "get", return_value={"group_id": 8, "status": "published"}),
@@ -270,14 +294,14 @@ def test_pick_free_week_start_detach_and_publish_modes():
         res_append = groups.publish(object(), admin, 8, mode="append_active", set_title="Bộ Tuần")
     assert res_append["set_id"] == 20 and res_append["published_count"] == 2
 
-    # new_weekly_set đóng bộ cũ (chạy CLOSE_HOOKS) và phát hành bộ mới
+    # new_weekly_set đóng bộ cũ (chạy CLOSE_HOOKS) và phát hành bộ mới hoàn toàn không trùng câu cũ
     hook_called: list[int] = []
     orig_hooks = list(groups.weekly.CLOSE_HOOKS)
     try:
         groups.weekly.CLOSE_HOOKS.append(lambda _c, sid: hook_called.append(sid) or {"ok": True})
         with (
             patch.object(groups, "_lock_group", return_value=draft_grp),
-            patch.object(groups, "q", side_effect=[items, [{"question_id": 11, "set_id": 7, "set_status": "published"}]]),
+            patch.object(groups, "q", side_effect=[items, []]),
             patch.object(groups.weekly, "_test_problems", return_value={}),
             patch.object(groups, "_pick_free_week_start", return_value=date(2026, 5, 11)),
             patch.object(groups, "q1", side_effect=[{"set_id": 7, "title": "Cũ"}, {"set_id": 21, "title": "Mới"}, {"n": 2}]),

@@ -327,38 +327,5 @@ def seed_demo_live(conn: Connection) -> dict:
                    WHERE q.question_id = sub_stats.question_id""",
             )
 
-    # Khởi tạo nhóm đề nháp từ các câu hỏi ready chưa gán vào bộ đề tuần (chỉ khi bộ đề tuần đã có bài để không bao giờ trùng kệ)
-    sample_group_name = "Nhóm đề Thực hành JOIN & Doanh thu (Chờ đăng)"
-    if not q1(conn, "SELECT group_id FROM live.question_groups WHERE name=:n", n=sample_group_name):
-        unassigned_qids = [
-            r["question_id"]
-            for r in conn.exec_driver_sql(
-                """SELECT q.question_id
-                   FROM live.questions q
-                   WHERE q.status = 'ready'
-                     AND EXISTS (SELECT 1 FROM live.weekly_set_items)
-                     AND NOT EXISTS (SELECT 1 FROM live.weekly_set_items wsi WHERE wsi.question_id = q.question_id)
-                   ORDER BY q.question_id ASC
-                   LIMIT 4"""
-            ).mappings()
-        ]
-        if unassigned_qids:
-            grp_row = q1(
-                conn,
-                """INSERT INTO live.question_groups (name, description, status, created_by)
-                   VALUES (:n, :d, 'draft', :u) RETURNING group_id""",
-                n=sample_group_name,
-                d="Nhóm câu hỏi thực hành truy vấn nối bảng (JOIN) và thống kê doanh thu chờ Giảng viên phát hành hàng loạt.",
-                u=user_ids[admin_uname],
-            )
-            gid = grp_row["group_id"]
-            for pos, qid in enumerate(unassigned_qids, start=1):
-                ex(
-                    conn,
-                    "INSERT INTO live.question_group_items (group_id, question_id, position) VALUES (:g, :q, :p) ON CONFLICT DO NOTHING",
-                    g=gid,
-                    q=qid,
-                    p=pos,
-                )
-
+    # Không tự tạo sẵn nhóm đề nháp mặc định — để Quản trị viên chủ động chọn câu và tạo nhóm trên giao diện.
     return {"users": len(user_ids), "questions": q1(conn, "SELECT count(*) AS n FROM live.questions")["n"]}

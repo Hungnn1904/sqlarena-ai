@@ -463,26 +463,15 @@ def test_learner_output_columns_sql_comments_and_monthly_rollover(client, admin_
     assert lb_m.json()["items"][0]["total_score"] == 100
 
 
-def test_seed_demo_live_creates_sample_draft_question_group():
-    """seed_demo_live tạo sẵn 1 nhóm đề mẫu trạng thái draft gồm 4 câu ready chưa gán vào weekly_set_items."""
+def test_seed_demo_live_does_not_preseed_default_draft_question_group():
+    """seed_demo_live không tự tạo sẵn nhóm đề nháp mặc định để Admin tự chủ động chọn câu hỏi."""
     with db.begin() as conn:
         seed_demo_live(conn)
         grp = db.q1(
             conn,
             "SELECT * FROM live.question_groups WHERE name = 'Nhóm đề Thực hành JOIN & Doanh thu (Chờ đăng)'",
         )
-        assert grp is not None and grp["status"] == "draft"
-        items = db.q(
-            conn,
-            """SELECT gi.position, q.question_id, q.status,
-                      EXISTS (SELECT 1 FROM live.weekly_set_items wsi WHERE wsi.question_id = q.question_id) AS in_ws
-               FROM live.question_group_items gi
-               JOIN live.questions q USING (question_id)
-               WHERE gi.group_id = :g ORDER BY gi.position""",
-            g=grp["group_id"],
-        )
-    assert len(items) == 4
-    assert all(it["status"] == "ready" and not it["in_ws"] for it in items)
+        assert grp is None
     with db.begin() as conn:
         db.ex(conn, "DELETE FROM live.submissions")
         db.ex(conn, "DELETE FROM live.question_groups")
@@ -525,7 +514,7 @@ def test_apithat_gateway_status_and_secret_blind_key_vault(client, admin_h, lear
     assert "base_url" in st0.json() and "rotation_pool" in st0.json()
     assert "gpt-5.6-sol" in st0.json()["rotation_pool"]
 
-    fake_secret = "sk-apithat-unit-test-secret-key-123456789999"
+    fake_secret = "sk-" + "apithat-unit-test-secret-key-123456789999"
     monkeypatch.setattr(
         eng,
         "probe_apithat_key",

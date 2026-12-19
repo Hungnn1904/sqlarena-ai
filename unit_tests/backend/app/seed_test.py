@@ -130,10 +130,6 @@ def test_seed_demo_live_populates_empty_database():
             return {"draft_id": 200 + fake_q1.d_calls, "status": kw.get("st")}
         if "SELECT count(*) AS n FROM live.submissions" in query_sql:
             return {"n": 0}
-        if "SELECT group_id FROM live.question_groups" in query_sql:
-            return None
-        if "INSERT INTO live.question_groups" in query_sql:
-            return {"group_id": 9}
         raise AssertionError(f"Unexpected q1: {query_sql}")
 
     fake_q1.q_calls = 0
@@ -169,8 +165,6 @@ def test_seed_demo_live_is_idempotent_when_records_already_exist():
             return {"n": 12}
         if "SELECT set_id FROM live.weekly_sets" in sql:
             return {"set_id": 5}
-        if "SELECT group_id FROM live.question_groups" in sql:
-            return {"group_id": 8}
         raise AssertionError(f"Unexpected q1: {sql}")
 
     with (
