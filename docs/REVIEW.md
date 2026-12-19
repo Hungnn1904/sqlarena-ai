@@ -9,7 +9,7 @@
 | **Standalone Python Unit Tests** | `unit_tests/` (`42` Python test files, `99%` cov) | `.venv/bin/pytest unit_tests -q` | **PASS (`210 passed`, 2.56s)** |
 | **Standalone TypeScript Unit Tests** | `unit_tests/frontend/` (`5` TS test files, `100%` line cov) | `node --test unit_tests/frontend/src/lib/*_test.ts unit_tests/frontend/src/components/*_test.ts` | **PASS (`12 passed`, 0.22s)** |
 | **Backend Integration Pytest** | `backend/tests/` trên PostgreSQL 17 thật | `(cd backend && TEST_ENTERPRISE_PASSWORD=sqlarena_ro ../.venv/bin/pytest -q)` | **PASS (`88 passed`, 26.54s)** |
-| **AI Dual-Model & AST Unittest** | `ai/test_*.py` trên PostgreSQL 17 thật | `(cd ai && AI_PROVIDER=ollama ARENA_DB_PASSWORD=postgres CATALOG_DB_PASSWORD=postgres ENTERPRISE_DB_PASSWORD=sqlarena_ro ../.venv/bin/python -m unittest discover -s . -p "test_*.py" -q)` | **PASS (`104 tests OK`, 1 skipped, 0.21s)** |
+| **AI Dual-Model & AST Unittest** | `ai/test_*.py` trên PostgreSQL 17 thật | `(cd ai && ARENA_DB_PASSWORD=postgres CATALOG_DB_PASSWORD=postgres ENTERPRISE_DB_PASSWORD=sqlarena_ro ../.venv/bin/python -m unittest discover -s . -p "test_*.py" -q)` | **PASS (`104 tests OK`, 1 skipped, 0.30s)** |
 | **Frontend Static Export Build** | Next.js 16.2.5 Turbopack (`8/8` static routes) | `(cd frontend && npm run build)` | **PASS (`exit 0`, 11s)** |
 | **Docker Compose Full Stack** | 4 containers (`postgres`, `backend`, `worker`, `frontend`) | `DOCKER_BUILDKIT=0 COMPOSE_DOCKER_CLI_BUILD=0 BACKEND_HOST_PORT=8001 docker compose up --build -d` | **PASS (`4/4` Up & Healthy)** |
 | **Live Browser Smoke QA** | `http://127.0.0.1:3000` (5 routes + mobile `375px`) | Real browser subagent (`admin` / `admin123`) | **PASS (`0` console errors)** |

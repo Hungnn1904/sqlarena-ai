@@ -41,7 +41,7 @@
 .venv/bin/pytest unit_tests -q
 node --test unit_tests/frontend/src/lib/*_test.ts unit_tests/frontend/src/components/*_test.ts
 (cd backend && TEST_ENTERPRISE_PASSWORD=sqlarena_ro ../.venv/bin/pytest -q)
-(cd ai && AI_PROVIDER=ollama ARENA_DB_PASSWORD=postgres CATALOG_DB_PASSWORD=postgres ENTERPRISE_DB_PASSWORD=sqlarena_ro ../.venv/bin/python -m unittest discover -s . -p "test_*.py" -q)
+(cd ai && ARENA_DB_PASSWORD=postgres CATALOG_DB_PASSWORD=postgres ENTERPRISE_DB_PASSWORD=sqlarena_ro ../.venv/bin/python -m unittest discover -s . -p "test_*.py" -q)
 (cd frontend && npm run build)
 node "$HOME/.gemini/config/skills/spec-discovery/scripts/spec-gate.mjs" . --strict
 node "$HOME/.gemini/config/skills/tdd-red-green/scripts/test-driven-development-verify.cjs" .

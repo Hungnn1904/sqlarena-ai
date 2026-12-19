@@ -17,7 +17,7 @@
   - `.venv/bin/pytest unit_tests -q`
   - `node --test unit_tests/frontend/src/lib/*_test.ts unit_tests/frontend/src/components/*_test.ts`
 - **Run Backend Integration Pytest (`88` tests, real PG17)**: `(cd backend && TEST_ENTERPRISE_PASSWORD=sqlarena_ro ../.venv/bin/pytest -q)`
-- **Run AI Engine Unittest (`104` tests, real PG17)**: `(cd ai && AI_PROVIDER=ollama ARENA_DB_PASSWORD=postgres CATALOG_DB_PASSWORD=postgres ENTERPRISE_DB_PASSWORD=sqlarena_ro ../.venv/bin/python -m unittest discover -s . -p "test_*.py" -q)`
+- **Run AI Engine Unittest (`104` tests, real PG17)**: `(cd ai && ARENA_DB_PASSWORD=postgres CATALOG_DB_PASSWORD=postgres ENTERPRISE_DB_PASSWORD=sqlarena_ro ../.venv/bin/python -m unittest discover -s . -p "test_*.py" -q)`
 - **Build Frontend Static Export (`frontend/dist`, 8 static pages)**: `(cd frontend && npm run build)`
 - **Run MyKit Verification Gates**:
   - `node ~/.gemini/config/skills/spec-discovery/scripts/spec-gate.mjs . --strict`

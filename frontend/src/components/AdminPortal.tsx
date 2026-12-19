@@ -153,6 +153,11 @@ export default function AdminPortal({
   // Default tab is strictly 'users' (Người dùng — leftmost first tab!)
   const { startViewTransition, trackActiveViewLoad } = useViewTransition();
   const [activeTab, setActiveTab] = useState<AdminTabId>('users');
+
+  useEffect(() => {
+    setErr(null);
+    setMsg(null);
+  }, [activeTab]);
   const [createMode, setCreateMode] = useState<'ai' | 'manual'>('ai');
 
   const [msg, setMsg] = useState<string | null>(null);
@@ -1265,40 +1270,96 @@ export default function AdminPortal({
 
   return (
     <div className="space-y-4">
-      {/* Clean Flat Top Navigation Bar — 'Người dùng' First & Default */}
-      <div className="bg-surface border border-line rounded-xl p-2 flex flex-wrap items-center gap-1.5">
-        {adminNavTabs.map((tab) => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              data-solid-btn={active ? 'true' : undefined}
-              onClick={() => {
-                if (activeTab === tab.id) return;
-                void startViewTransition(tab.label, () => {
-                  setActiveTab(tab.id);
-                });
-              }}
-              className={`px-4 min-h-10 rounded-lg text-sm font-semibold flex items-center gap-2 whitespace-nowrap ${
-                active ? 'btn-primary' : 'btn-secondary'
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              <span>{tab.label}</span>
-              {tab.badge && (
-                <span
-                  className={`px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
-                    active ? 'bg-surface text-ink' : 'badge-info'
-                  }`}
-                >
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      {/* Clean Flat Top Navigation Bar + Compact 4-Step Workflow Strip */}
+      <div className="bg-surface border border-line rounded-xl overflow-hidden">
+        <div className="p-2 flex flex-wrap items-center gap-1.5">
+          {adminNavTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                data-solid-btn={active ? 'true' : undefined}
+                onClick={() => {
+                  if (activeTab === tab.id) return;
+                  void startViewTransition(tab.label, () => {
+                    setActiveTab(tab.id);
+                  });
+                }}
+                className={`px-4 min-h-10 rounded-lg text-sm font-semibold flex items-center gap-2 whitespace-nowrap ${
+                  active ? 'btn-primary' : 'btn-secondary'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{tab.label}</span>
+                {tab.badge && (
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums ${
+                      active ? 'bg-surface text-ink' : 'badge-info'
+                    }`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        <div className="px-3.5 py-2 bg-soft/60 border-t border-line flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted tabular-nums">
+          <span className="font-semibold text-ink whitespace-nowrap">Luồng đề:</span>
+          <button
+            type="button"
+            onClick={() =>
+              activeTab !== 'generate' &&
+              void startViewTransition('Sinh đề AI', () => setActiveTab('generate'))
+            }
+            className={`hover:text-ink transition-colors whitespace-nowrap ${
+              activeTab === 'generate' ? 'font-bold text-brand' : ''
+            }`}
+          >
+            1. Sinh đề AI (tạo nháp)
+          </button>
+          <span aria-hidden="true">→</span>
+          <button
+            type="button"
+            onClick={() =>
+              activeTab !== 'drafts' &&
+              void startViewTransition('Duyệt đề', () => setActiveTab('drafts'))
+            }
+            className={`hover:text-ink transition-colors whitespace-nowrap ${
+              activeTab === 'drafts' ? 'font-bold text-brand' : ''
+            }`}
+          >
+            2. Duyệt đề ({pendingDraftCount} cần duyệt)
+          </button>
+          <span aria-hidden="true">→</span>
+          <button
+            type="button"
+            onClick={() =>
+              activeTab !== 'weekly' &&
+              void startViewTransition('Bộ đề tuần', () => setActiveTab('weekly'))
+            }
+            className={`hover:text-ink transition-colors text-left sm:whitespace-nowrap ${
+              activeTab === 'weekly' ? 'font-bold text-brand' : ''
+            }`}
+          >
+            3. Bộ đề tuần ({rawUnassignedPool.length} chưa lên kệ · {rawOnShelfPool.length} đang mở cho Học viên)
+          </button>
+          <span aria-hidden="true">→</span>
+          <button
+            type="button"
+            onClick={() =>
+              activeTab !== 'bank' &&
+              void startViewTransition('Ngân hàng đề', () => setActiveTab('bank'))
+            }
+            className={`hover:text-ink transition-colors whitespace-nowrap ${
+              activeTab === 'bank' ? 'font-bold text-brand' : ''
+            }`}
+          >
+            4. Ngân hàng đề ({allBankQuestions.length} tổng kho)
+          </button>
+        </div>
       </div>
 
       {/* Feedback Banners */}
@@ -2201,9 +2262,9 @@ export default function AdminPortal({
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* Left Draft List */}
-            <div className="lg:col-span-5 bg-surface border border-line rounded-xl overflow-hidden">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Left Draft List (Sticky so zero wasted void when scrolling dossier) */}
+            <div className="lg:col-span-4 lg:sticky lg:top-20 bg-surface border border-line rounded-xl overflow-hidden">
               <div className="p-4 bg-soft border-b border-line space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-bold text-ink tabular-nums">
@@ -2270,7 +2331,7 @@ export default function AdminPortal({
                 </div>
               </div>
 
-              <div className="divide-y divide-line max-h-[680px] overflow-y-auto">
+              <div className="divide-y divide-line max-h-[calc(100dvh-15rem)] overflow-y-auto overscroll-contain">
                 {filteredDrafts.length === 0 ? (
                   <div className="p-8 text-center text-sm text-muted">
                     Không có bản nháp nào trong mục này.
@@ -2317,7 +2378,7 @@ export default function AdminPortal({
             </div>
 
             {/* Right Draft Detail & Action Buttons */}
-            <div className="lg:col-span-7 bg-surface border border-line rounded-xl overflow-hidden">
+            <div className="lg:col-span-8 bg-surface border border-line rounded-xl overflow-hidden">
               {selectedDraft ? (
                 <div className="divide-y divide-line">
                   <div className="px-5 py-3.5 bg-soft flex flex-wrap items-center justify-between gap-2">
@@ -2476,6 +2537,20 @@ export default function AdminPortal({
                       />
                     </div>
 
+                    {/* Inline error right next to action bar so admin sees why approval was blocked without scrolling */}
+                    {err && (
+                      <div className="p-3 rounded-lg badge-hard text-xs font-medium flex items-center justify-between gap-2">
+                        <span>{err}</span>
+                        <button
+                          type="button"
+                          onClick={() => setErr(null)}
+                          className="btn-secondary px-2.5 min-h-7 rounded text-xs font-semibold shrink-0 whitespace-nowrap"
+                        >
+                          Đóng
+                        </button>
+                      </div>
+                    )}
+
                     {/* Status-Specific Action Buttons (Strictly NO Requeue) */}
                     <div className="flex flex-wrap items-center gap-2.5 pt-1">
                       {(selectedDraft.status === 'needs_human' ||
@@ -2552,7 +2627,7 @@ export default function AdminPortal({
           </div>
 
           {/* SECTION A: APPROVED QUESTIONS POOL & 1-CLICK BATCH PUBLISH */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             {/* Left: All Approved Questions (from both drafts 'approved' & live.questions 'ready') */}
             <div className="lg:col-span-6 bg-surface border border-line rounded-2xl overflow-hidden">
               <div className="p-4 bg-soft border-b border-line space-y-3">
@@ -2860,7 +2935,7 @@ export default function AdminPortal({
               </div>
             </div>
 
-            {/* Right: Group Composer & 1-Click Publish */}
+            {/* Right: Group Composer & 1-Click Publish (Equal height with left pool) */}
             <div className="lg:col-span-6 bg-surface border border-line rounded-2xl overflow-hidden flex flex-col">
               <div className="p-4 bg-soft border-b border-line space-y-3">
                 <div>
@@ -2936,12 +3011,16 @@ export default function AdminPortal({
                     handleAddApprovedKeysToGroup([droppedKey]);
                   }
                 }}
-                className={`p-4 space-y-4 transition-colors ${
+                className={`p-4 space-y-4 flex-1 flex flex-col transition-colors ${
                   isOverDropZone ? 'bg-soft' : 'bg-surface'
                 }`}
               >
                 <div
-                  className={`p-3.5 rounded-xl border-2 border-dashed text-center text-xs ${
+                  className={`rounded-xl border-2 border-dashed text-center text-xs ${
+                    !groupDetail
+                      ? 'flex-1 min-h-[280px] p-6 flex flex-col items-center justify-center gap-2'
+                      : 'p-3.5'
+                  } ${
                     isOverDropZone
                       ? 'border-brand bg-canvas text-brand font-bold'
                       : 'border-line bg-canvas text-muted'
@@ -2959,7 +3038,17 @@ export default function AdminPortal({
                       </span>
                     )
                   ) : (
-                    <span>Kéo thả câu hỏi Approved vào đây để tự động khởi tạo nhóm nháp</span>
+                    <>
+                      <FolderPlus className="w-7 h-7 text-brand/70" />
+                      <span className="text-sm font-semibold text-ink">
+                        Chưa chọn nhóm bài tập nào
+                      </span>
+                      <span className="max-w-sm leading-relaxed">
+                        Kéo thả câu hỏi Approved từ cột bên trái vào đây, hoặc bấm{' '}
+                        <strong className="text-ink">+ Thêm</strong> /{' '}
+                        <strong className="text-ink">+ Tạo bộ nháp</strong> để bắt đầu gom bộ đề tuần.
+                      </span>
+                    </>
                   )}
                 </div>
 
@@ -3145,7 +3234,7 @@ export default function AdminPortal({
           {/* SECTION B: WEEKLY SETS MANAGEMENT & INSPECTOR */}
           <div className="space-y-4">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-              <div className="lg:col-span-5 bg-surface border border-line rounded-xl overflow-hidden">
+              <div className="lg:col-span-5 lg:sticky lg:top-20 bg-surface border border-line rounded-xl overflow-hidden">
                 <div className="px-4 py-3.5 bg-soft border-b border-line text-sm font-bold text-ink">
                   Danh sách Bộ đề tuần ({weeklySets.length})
                 </div>
@@ -3167,30 +3256,32 @@ export default function AdminPortal({
                         <div
                           key={w.set_id}
                           onClick={() => inspectWeeklySet(w.set_id)}
-                          className={`p-4 cursor-pointer space-y-2 transition-colors ${
+                          className={`p-4 cursor-pointer flex items-center justify-between gap-3 transition-colors ${
                             active ? 'bg-soft' : 'hover:bg-canvas'
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="text-sm font-bold text-ink">
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-sm font-bold text-ink">
                                 Bộ #{w.set_id}: {w.title}
-                              </div>
-                              <div className="text-xs text-muted mt-0.5 tabular-nums">
-                                Tuần bắt đầu: {w.week_start}
-                              </div>
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${badgeCls}`}
+                              >
+                                {w.status === 'published'
+                                  ? 'Đang mở'
+                                  : w.status === 'draft'
+                                  ? 'Bản nháp'
+                                  : 'Đã đóng'}
+                              </span>
                             </div>
-                            <span className={`px-2.5 py-0.5 rounded-md text-xs font-semibold ${badgeCls}`}>
-                              {w.status === 'published'
-                                ? 'Đang mở'
-                                : w.status === 'draft'
-                                ? 'Bản nháp'
-                                : 'Đã đóng'}
-                            </span>
+                            <div className="text-xs text-muted tabular-nums">
+                              Tuần bắt đầu: {w.week_start}
+                            </div>
                           </div>
 
                           <div
-                            className="flex flex-wrap gap-2 pt-1"
+                            className="flex items-center gap-2 shrink-0"
                             onClick={(e) => e.stopPropagation()}
                           >
                             {w.status === 'draft' && (
@@ -3396,11 +3487,13 @@ export default function AdminPortal({
                         <div className="font-semibold text-ink">{q.title}</div>
                         <div className="text-xs text-muted mt-0.5">
                           Trạng thái: {q.status}
-                          {q.in_published_set ? ' · Đang mở trên kệ' : ''}
+                          {q.in_published_set
+                            ? ' · Đang mở trên kệ Học viên'
+                            : ' · Chưa lên kệ (kho dự phòng)'}
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <span className={`px-2.5 py-0.5 rounded-md text-xs font-semibold ${diff.badge}`}>
+                        <span className={`px-2.5 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap inline-block ${diff.badge}`}>
                           {diff.text}
                         </span>
                       </td>

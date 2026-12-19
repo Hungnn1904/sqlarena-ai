@@ -81,7 +81,7 @@ sqlarena-ai/
   ```
 - **AI Engine Unittests (`104` tests trên PostgreSQL 17 thật)**:
   ```bash
-  (cd ai && AI_PROVIDER=ollama ARENA_DB_PASSWORD=postgres CATALOG_DB_PASSWORD=postgres ENTERPRISE_DB_PASSWORD=sqlarena_ro ../.venv/bin/python -m unittest discover -s . -p "test_*.py" -q)
+  (cd ai && ARENA_DB_PASSWORD=postgres CATALOG_DB_PASSWORD=postgres ENTERPRISE_DB_PASSWORD=sqlarena_ro ../.venv/bin/python -m unittest discover -s . -p "test_*.py" -q)
   ```
 - **Frontend Static Export Build (`8/8` static routes)**:
   ```bash
