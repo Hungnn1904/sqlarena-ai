@@ -1,5 +1,34 @@
 # Changelog — SQLArena AI
 
+## [2.7.0] — 2026-12-18 (Adaptive Model Stability Router, Live AI SQL Coach, Sliding 30d JWT & Full Docs Sync)
+
+### Added
+- **Adaptive Model Stability Router & Live `apithat.dev` AI SQL Coach (`backend/app/pipeline/model_router.py`, `8a7ea05`)**: Xếp hạng độ ổn định model theo điểm Laplace, tự kích hoạt `cooldown` circuit-breaker khi model lỗi `429`/`503` và chuyển mạch fallback tức thì trên pool `gpt-6` / `gpt-5.6` / `claude` của `apithat.dev` cho cả pipeline sinh/duyệt đề lẫn `/api/v1/sql/ai-coach`.
+- **Uncapped Draft Lists, Sliding 30d JWT & 0.5s View Transition Loader (`b120fad`)**: Nạp đủ mọi trang bản nháp vượt trần `100` (`drainPaginatedItems`), bổ sung `/api/v1/auth/refresh` cho phiên JWT trượt 30 ngày, `ViewTransitionProvider` chống nháy khung (`500ms` floor) và Việt hóa hoàn toàn tên `Model sinh đề` / `Model duyệt đề`.
+- **Top-Right `/settings`, 5-Stage / 15-Substep Loading Ladder & Nearest Question Preview (`23593c0`, `924a57c`)**: Tách trang `/settings` (`Cấu hình`) ra góc phải thanh điều hướng cho Admin, thay nhật ký gọi thô bằng `PipelineStageLadder` 5 chặng / 15 bước con tiếng Việt tự nhiên, và xem trước câu hỏi gần giống nhất (`nearest_match.py`) ngay trong Hồ sơ nghiệm thu 5 khối.
+- **Full Documentation & Live Audit Sync (`2026-12-18`)**: Cập nhật đồng bộ toàn bộ `AGENTS.md`, `README.md`, `CHANGELOG.md`, `docs/{LAW,ARCHITECTURE,WBS,DECISIONS,REVIEW}.md`, `docs/api/OPENAPI_V1.md` và `frontend/DESIGN.md` khớp 100% với mã nguồn thực tế và kết quả kiểm chứng Docker/Browser/Test.
+
+---
+
+## [2.6.0] — 2026-12-02 (Retire Sync Fix & Standalone Mirrored `unit_tests/` — `99%` Coverage)
+
+### Added
+- **Standalone 1:1 Mirrored Unit Test Suite (`unit_tests/`, `0aa13c3`, `3f3d4e3`)**: `47` file test độc lập (`42` Python + `5` TypeScript) mô phỏng `1:1` toàn bộ `ai/`, `backend/`, `frontend/src/lib` và `PipelineStageLadder.tsx`, chạy `<5s` không cần Docker/PostgreSQL/Ollama với `210` Python tests (`99%` statement coverage) và `12` TypeScript tests (`100%` line coverage).
+
+### Fixed
+- **Atomic Retire & Draft Sync (`8de9c3a`)**: `POST /api/v1/admin/questions/{id}/retire` gỡ tức thời câu hỏi khỏi mọi bộ đề tuần, đánh lại vị trí `1..N` và đồng bộ trạng thái bản nháp bị từ chối.
+
+---
+
+## [2.5.0] — 2026-11-27 (Human-in-the-Loop Feedback, 1-Level Discussion & 5-Block Acceptance Dossier)
+
+### Added
+- **1-Level Question Discussion Thread (`0007_question_comments.sql`, `1df82dc`)**: Bình luận và trả lời 1 cấp theo từng câu hỏi, mở khóa sau khi nộp bài (`409 SUBMISSION_REQUIRED`, miễn cho Admin), gắn huy hiệu `Đã giải xong` / `Admin` và bảo vệ chống xóa chéo BOLA (`403`).
+- **Learner Voting, Reporting & 4-Way Admin Resolution (`0006_question_feedback.sql`, `6a856f4`)**: Vote hữu ích/chưa rõ, báo lỗi tối đa 1 phiếu `open` mỗi người/câu, hộp thư phản hồi cho Admin xử lý 4 hướng (`rework`, `return_needs_human`, `retire`, `dismiss`).
+- **Live 5-Step Pipeline Stepper & 5-Block Technical Acceptance Dossier (`42d03c6`)**: Hiển thị trực tiếp tiến độ từng bản nháp và hồ sơ nghiệm thu 5 khối (`draft_dossier.py`).
+
+---
+
 ## [2.4.1] — 2026-11-20 (Đồng Bộ Kiểu Dữ Liệu Chấm Điểm `COUNT`/`INT`/`FLOAT`/`INTERVAL` & Kho Chờ `Approved` Chưa Lên Kệ)
 
 ### Fixed

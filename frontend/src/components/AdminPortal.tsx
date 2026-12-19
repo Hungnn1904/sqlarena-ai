@@ -1620,7 +1620,7 @@ export default function AdminPortal({
                                 </td>
                                 <td className="py-2 px-3">
                                   <span
-                                    className={`px-2 py-0.5 rounded font-semibold ${
+                                    className={`px-2 py-0.5 rounded font-semibold whitespace-nowrap inline-block ${
                                       sub.submission_status === 'passed'
                                         ? 'badge-easy'
                                         : 'badge-hard'
@@ -2131,7 +2131,9 @@ export default function AdminPortal({
               <div className="lg:col-span-4 bg-surface border border-line rounded-xl p-4 space-y-3">
                 <div className="flex items-center gap-2 border-b border-line pb-2.5">
                   <Database className="w-4 h-4 text-brand" />
-                  <h3 className="text-sm font-bold text-ink">Sơ đồ 13 bảng dữ liệu</h3>
+                  <h3 className="text-sm font-bold text-ink">
+                    Sơ đồ {schemaTables.length || 13} bảng dữ liệu
+                  </h3>
                 </div>
                 <div className="space-y-2 max-h-[520px] overflow-y-auto pr-1">
                   {schemaTables.map((tb: any) => (

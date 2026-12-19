@@ -131,15 +131,15 @@ export default function AdminSettingsView({ isAdmin }: { isAdmin: boolean }) {
             {settingsList.map((st: any) => (
               <div
                 key={st.key}
-                className="p-4 flex flex-wrap items-center justify-between gap-3 text-sm"
+                className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm"
               >
-                <div>
+                <div className="min-w-0 flex-1">
                   <code className="font-mono text-ink font-bold">{st.key}</code>
                   {st.description && (
                     <div className="text-xs text-muted mt-0.5">{st.description}</div>
                   )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
                   <input
                     value={settingEdits[st.key] ?? ''}
                     disabled={st.mutable === false}
@@ -149,7 +149,7 @@ export default function AdminSettingsView({ isAdmin }: { isAdmin: boolean }) {
                         [st.key]: e.target.value,
                       }))
                     }
-                    className="px-3.5 min-h-10 rounded-lg bg-canvas border border-line text-sm text-ink w-64 disabled:opacity-50"
+                    className="px-3.5 min-h-10 rounded-lg bg-canvas border border-line text-sm text-ink flex-1 min-w-0 sm:flex-none sm:w-64 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                   />
                   {st.mutable === false ? (
                     <span className="px-3 min-h-10 rounded-lg badge-neutral text-xs font-medium inline-flex items-center whitespace-nowrap">
@@ -161,7 +161,7 @@ export default function AdminSettingsView({ isAdmin }: { isAdmin: boolean }) {
                       data-solid-btn="true"
                       disabled={savingKey === st.key}
                       onClick={() => handleUpdateSetting(st.key)}
-                      className="btn-primary px-4 min-h-10 rounded-lg text-sm font-semibold whitespace-nowrap disabled:opacity-50"
+                      className="btn-primary px-4 min-h-10 rounded-lg text-sm font-semibold whitespace-nowrap disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand active:scale-[0.98]"
                     >
                       {savingKey === st.key ? 'Đang lưu…' : 'Lưu'}
                     </button>

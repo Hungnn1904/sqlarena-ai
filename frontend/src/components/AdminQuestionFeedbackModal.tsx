@@ -139,6 +139,7 @@ export function AdminQuestionFeedbackModal({
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng hộp thoại góp ý"
             className="p-1.5 rounded-lg text-muted hover:text-ink"
           >
             <X className="w-4 h-4" />

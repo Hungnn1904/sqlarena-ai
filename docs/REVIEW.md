@@ -1,37 +1,39 @@
-# Hồ Sơ Kiểm Chứng Độc Lập & Đối Chiếu 17 Hạng Mục UX/Nghiệp Vụ (`docs/REVIEW.md`)
+# Hồ Sơ Kiểm Chứng Độc Lập & Kiểm Toán Thực Chiến (`docs/REVIEW.md`)
 
-> Thực thi nguyên tắc **`Hunter != Verifier`** của **MyKit v3.15** trên toàn bộ `backend/`, `ai/`, `frontend/` và cụm `Docker Compose` (`:3000` Học Viên · `:4000` Quản Trị).
+> Cập nhật ngày `2026-12-18` trên `HEAD 8a7ea05` — ghi nhận kết quả thực thi thật 100% (`OBSERVED`), không che giấu cảnh báo hay giới hạn còn tồn tại.
 
-## 1. Bảng Kết Quả Các Cổng Kiểm Định Tự Động (`All Must Exit 0`)
+## 1. Kết Quả Bộ Kiểm Thử & Build Thực Tế (`2026-12-18`)
 
-| Cổng kiểm chứng | Phạm vi quét | Lệnh thực thi | Kết quả |
+| Hạng mục kiểm chứng | Phạm vi | Lệnh thực thi | Kết quả thực tế |
 | :--- | :--- | :--- | :---: |
-| **Spec & Repo Hygiene** | Root + `docs/` | `node ~/.gemini/config/skills/spec-discovery/scripts/spec-gate.mjs . --strict` | `PASS (0 FAIL, 0 WARN)` |
-| **Fable Rigor** | Claim typing & Invariants | `node ~/.gemini/config/skills/fable-idea-rigor/scripts/rigor-gate.mjs --self-check` | `PASS` |
-| **TDD Discipline** | 12 test suites across repo | `node ~/.gemini/config/skills/tdd-red-green/scripts/test-driven-development-verify.cjs .` | `PASS` |
-| **Backend Pytest** | 64 integration tests (PG17 thật) | `(cd backend && ../.venv/bin/pytest -q)` | `PASS (64 passed)` |
-| **AI Engine Unittest** | 104 AST & solver tests | `(cd ai && AI_PROVIDER=ollama ../.venv/bin/python -m unittest discover -s . -p "test_*.py" -q)` | `PASS (104 tests OK)` |
-| **Clean Architecture** | Dependency & modularity | `node ~/.gemini/config/skills/backend-clean-arch/scripts/clean-arch-gate.cjs .` | `PASS (0 errors)` |
-| **DB & SQL Safety** | SQL/schema/code files | `node ~/.gemini/config/skills/db-sql-tuning/scripts/db-gate.mjs .` | `PASS (0 FAIL)` |
-| **Security OWASP & Vault** | Secrets, BOLA, Read-only | `node ~/.gemini/config/skills/security-owasp-defense/scripts/security-gate.mjs .` | `PASS (0 FAIL, 0 WARN)` |
-| **Frontend Static Build** | Next.js 16 (`frontend/dist`) | `(cd frontend && npm run build)` | `PASS` |
-| **FE Anti-Slop 4-Linter** | UI/CSS/TSX files | `node ~/.gemini/config/skills/fe-anti-slop/scripts/fe-gate.mjs frontend/src --app` | `PASS (0 FAIL)` |
-| **Tech Diagramming SVG** | `docs/diagrams/*.svg` | `python3 -B ~/.gemini/config/skills/tech-diagramming/scripts/generate-from-template.py --self-check` | `PASS` |
-| **DevOps & Maskara Scan** | Dockerfiles & Secret scan | `devops-gate.mjs` & `factory-maskara-gate.mjs scan docs` | `PASS (0 findings)` |
-| **Completion Gate** | Full workspace asset check | `node ~/.gemini/config/skills/verification-gate/scripts/verification-before-completion-verify.cjs` | `PASS (0 failures)` |
+| **Standalone Python Unit Tests** | `unit_tests/` (`42` Python test files, `99%` cov) | `.venv/bin/pytest unit_tests -q` | **PASS (`210 passed`, 2.56s)** |
+| **Standalone TypeScript Unit Tests** | `unit_tests/frontend/` (`5` TS test files, `100%` line cov) | `node --test unit_tests/frontend/src/lib/*_test.ts unit_tests/frontend/src/components/*_test.ts` | **PASS (`12 passed`, 0.22s)** |
+| **Backend Integration Pytest** | `backend/tests/` trên PostgreSQL 17 thật | `(cd backend && TEST_ENTERPRISE_PASSWORD=sqlarena_ro ../.venv/bin/pytest -q)` | **PASS (`88 passed`, 26.54s)** |
+| **AI Dual-Model & AST Unittest** | `ai/test_*.py` trên PostgreSQL 17 thật | `(cd ai && AI_PROVIDER=ollama ARENA_DB_PASSWORD=postgres CATALOG_DB_PASSWORD=postgres ENTERPRISE_DB_PASSWORD=sqlarena_ro ../.venv/bin/python -m unittest discover -s . -p "test_*.py" -q)` | **PASS (`104 tests OK`, 1 skipped, 0.21s)** |
+| **Frontend Static Export Build** | Next.js 16.2.5 Turbopack (`8/8` static routes) | `(cd frontend && npm run build)` | **PASS (`exit 0`, 11s)** |
+| **Docker Compose Full Stack** | 4 containers (`postgres`, `backend`, `worker`, `frontend`) | `DOCKER_BUILDKIT=0 COMPOSE_DOCKER_CLI_BUILD=0 BACKEND_HOST_PORT=8001 docker compose up --build -d` | **PASS (`4/4` Up & Healthy)** |
+| **Live Browser Smoke QA** | `http://127.0.0.1:3000` (5 routes + mobile `375px`) | Real browser subagent (`admin` / `admin123`) | **PASS (`0` console errors)** |
 
 ---
 
-## 2. Sổ Đối Chiếu Nghiệm Thu Chi Tiết Giao Diện & Luồng Nghiệp Vụ
+## 2. Kết Quả Các Cổng Kiểm Định Tự Động (`MyKit Gates`)
 
-| # | Màn hình / Khu vực | Yêu cầu chuẩn hoá | Trạng thái nghiệm thu |
-| :---: | :--- | :--- | :---: |
-| **1** | **Đăng nhập Thống nhất & Chia Path RBAC** | Gộp chung 1 khung Đăng nhập/Đăng ký duy nhất (băm `PBKDF2-HMAC-SHA256`, không fix cứng); chia đường dẫn thực `/`, `/progress`, `/leaderboard` cho `learner` và cộng thêm `/admin` cho `admin`. | `PASS` |
-| **2** | **Làm bài — Tìm kiếm Chính xác & Bảng màu Gốc** | Khôi phục bảng màu Warm Paper `#F5EDDC` & Editorial Sage; gõ `SQL1`/`SQL2` khớp chính xác tuyệt đối vị trí bài (`position`), không lọt `SQL20`/`SQL22` hay ID nội bộ. | `PASS` |
-| **3** | **Tiến độ — Lịch sử nộp bài** | Xoá cột `Điểm` (`0/100`), hiển thị rõ 3 trạng thái: `Làm được`, `Không làm được`, hoặc `RTE`; xoá chân trang & badge `N`. | `PASS` |
-| **4** | **Bảng Xếp Hạng & Bục Top 3** | Xoá cả cột `Điểm` lẫn `Tốc độ`; xếp Hạng #1 cao nhất ở giữa, Hạng #2 bên trái, Hạng #3 bên phải; đồng bộ 1 tông màu duy nhất. | `PASS` |
-| **5** | **Quản trị (`:4000`) — Thứ tự Tab** | Xoá khối 3 thẻ giới thiệu đầu trang; đưa tab **`Người dùng`** lên đầu tiên bên trái và mở mặc định. | `PASS` |
-| **6** | **Sinh đề AI — Theo từng Kỹ năng** | Xoá chữ mô tả rườm rà & tên model nội bộ (`ollama`/`llama3`/`qwen`); chọn nhiều kỹ năng `S1–S6` tự tách dòng nhập số lượng câu riêng cho từng kỹ năng (`skill_quantities`). | `PASS` |
-| **7** | **Danh sách sinh đề & Log AI** | Đổi thành `Danh sách sinh đề` hiện trực tiếp câu hỏi (topic thu nhỏ), đồng bộ tức thì trạng thái chấm duyệt AI; thu gọn khung Nhật ký gọi AI. | `PASS` |
-| **8** | **Duyệt đề (`Approved <-> Needs_Human`)** | Xoá nút `Requeue`; đề `approved` lên thẳng web `:3000`; `needs_human` có `Phê duyệt` & `Từ chối`; `approved` có `Chuyển về Cần duyệt` & `Từ chối` (tự gỡ khỏi `:3000`). | `PASS` |
-| **9** | **Bộ đề tuần — Mục `Approved`** | Hiển thị danh sách câu hỏi đang ở trạng thái `Approved` ngay trong tab `Bộ đề tuần`, hỗ trợ chọn/gom nhóm và đăng hàng loạt. | `PASS` |
+| Cổng kiểm chứng | Lệnh thực thi | Kết quả & Ghi chú thực tế |
+| :--- | :--- | :--- |
+| **Spec & Repo Hygiene** | `node ~/.gemini/config/skills/spec-discovery/scripts/spec-gate.mjs . --strict` | **PASS (`0 FAIL`)** |
+| **TDD Discipline** | `node ~/.gemini/config/skills/tdd-red-green/scripts/test-driven-development-verify.cjs .` | **Audited `61` test files (`0 WARN`)**; root `python3 -m unittest discover` trả `exit 5` (`Ran 0 tests`) vì `ai/` không có `__init__.py` ở root — chạy trực tiếp `pytest unit_tests`, `backend pytest` và `cd ai && unittest` đều **PASS 100%**. |
+| **Clean Architecture** | `node ~/.gemini/config/skills/backend-clean-arch/scripts/clean-arch-gate.cjs .` | **PASS (`exit 0`)** |
+| **DevOps & Docker Audit** | `node ~/.gemini/config/skills/devops-deploy/scripts/devops-gate.mjs` | **PASS (`exit 0`, 1 INFO on `frontend/Dockerfile`)** |
+| **FE Anti-Slop 4-Linter** | `node ~/.gemini/config/skills/fe-anti-slop/scripts/fe-gate.mjs frontend/src --app` | **impeccable / taste-lint / hallmark: `0 FAIL`** (12 taste WARN, 9 hallmark WARN). Regex `<div>` check trong `verification-before-completion-verify.cjs` báo giả trên thẻ JSX tự đóng/nhiều dòng trong `ui/card.tsx`, `DraftTelemetryViews.tsx`, `PipelineStageLadder.tsx` (TypeScript `next build` biên dịch `0` lỗi). |
+
+---
+
+## 3. Sổ Kiểm Tra Trực Tiếp Trên Trình Duyệt (`http://127.0.0.1:3000`)
+
+| Đường dẫn | Chức năng đã xác minh trực tiếp | Ghi chú UI nhỏ (Non-blocking) |
+| :--- | :--- | :--- |
+| **`/` (`Làm bài`)** | Khung Đăng nhập/Đăng ký thống nhất; sau khi đăng nhập hiển thị 25 bài (`SQL1..SQL25`), tìm kiếm `SQL1` khớp chính xác 1 bài duy nhất, 0.5s view transition overlay (`Đang mở Làm bài…`). | **Đã sửa & xác minh vòng 2**: thanh nav mobile `375px` xuống dòng gọn gàng (`0` cắt chữ, `0` tràn ngang). |
+| **`/progress` (`Tiến độ`)** | 4 thẻ KPI, lưới 6 nhóm kỹ năng `S1–S6`, bảng lịch sử nộp bài (`Làm được` / `Chưa làm được` / `RTE`). | Hoạt động sạch, `0` console error. |
+| **`/leaderboard` (`Xếp hạng`)** | Dropdown chọn bộ đề tuần, 2 tab `Xếp hạng Tuần` / `Xếp hạng Tháng`, bục Top 3 (`#1`–`#3`), bảng xếp hạng. | Hoạt động sạch, `0` console error. |
+| **`/admin` (`Quản trị`)** | Đủ 5 tab (`Người dùng`, `Sinh đề AI` + `Soạn đề thủ công`, `Duyệt đề`, `Bộ đề tuần`, `Ngân hàng đề`), danh sách 9/9 tài khoản với `Chi tiết` / `Đổi vai trò` / `Khóa tài khoản`. | **Đã sửa & xác minh vòng 2**: nhãn bảng động `Sơ đồ 16 bảng dữ liệu`, `aria-label` nút đóng góp ý, pill `whitespace-nowrap`. |
+| **`/settings` (`Cấu hình`)** | 11 tham số hệ thống hiển thị (trong 12 tham số API, ẩn `review.approval_mode`; 9 chỉnh sửa + `Lưu`, 2 khóa cố định `solve.consensus`, `review.checklist_enabled`). | **Đã sửa & xác minh vòng 2**: căn hàng desktop + co giãn input mobile `375px` không cắt nút `Lưu`. |

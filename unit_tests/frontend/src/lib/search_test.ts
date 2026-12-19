@@ -28,4 +28,10 @@ test('matchesVisibleRecord enforces 1-2 char word-prefix vs >=3 char or numeric 
   // Đa từ khóa không dấu ('don hang sql23') phải thỏa mãn đồng thời (AND)
   assert.equal(matchesVisibleRecord('don hang sql23', ...fields), true);
   assert.equal(matchesVisibleRecord('don hang sql99', ...fields), false);
+
+  // Mã bài tường minh ('SQL1') chỉ khớp đúng 'SQL1', KHÔNG lọt 'SQL10'..'SQL19'
+  assert.equal(matchesVisibleRecord('SQL1', 'SQL1', 'Liệt kê khách hàng'), true);
+  assert.equal(matchesVisibleRecord('SQL1', 'SQL10', 'Liệt kê đơn hàng'), false);
+  assert.equal(matchesVisibleRecord('sql2', 'SQL2', 'Top sản phẩm'), true);
+  assert.equal(matchesVisibleRecord('sql2', 'SQL20', 'Top sản phẩm'), false);
 });

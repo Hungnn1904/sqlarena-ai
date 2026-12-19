@@ -103,7 +103,7 @@ export default function AuthBar({
     <>
       <header className="sticky top-0 z-40 bg-surface border-b border-line">
         <div className="max-w-[95rem] mx-auto px-4 sm:px-6 min-h-16 py-2 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 min-w-0 max-w-full">
             <Link
               href="/"
               onClick={(e) => {
@@ -131,7 +131,7 @@ export default function AuthBar({
             {navItems.length > 0 && (
               <nav
                 aria-label="Điều hướng theo vai trò"
-                className="flex items-center gap-1 overflow-x-auto scrollbar-hide"
+                className="flex flex-wrap items-center gap-1 max-w-full"
               >
                 {navItems.map((item) => {
                   const active = activeSection === item.id;
