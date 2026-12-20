@@ -1282,7 +1282,7 @@ export default function AdminPortal({
 
   return (
     <div className="space-y-4">
-      {/* Clean Flat Top Navigation Bar + Compact 4-Step Workflow Strip */}
+      {/* Clean Flat Top Navigation Bar */}
       <div className="bg-surface border border-line rounded-xl overflow-hidden">
         <div className="p-2 flex flex-wrap items-center gap-1.5">
           {adminNavTabs.map((tab) => {
@@ -1317,60 +1317,6 @@ export default function AdminPortal({
               </button>
             );
           })}
-        </div>
-        <div className="px-3.5 py-2 bg-soft/60 border-t border-line flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted tabular-nums">
-          <span className="font-semibold text-ink whitespace-nowrap">Luồng đề:</span>
-          <button
-            type="button"
-            onClick={() =>
-              activeTab !== 'generate' &&
-              void startViewTransition('Sinh đề AI', () => setActiveTab('generate'))
-            }
-            className={`hover:text-ink transition-colors whitespace-nowrap ${
-              activeTab === 'generate' ? 'font-bold text-brand' : ''
-            }`}
-          >
-            1. Sinh đề AI (tạo nháp)
-          </button>
-          <span aria-hidden="true">→</span>
-          <button
-            type="button"
-            onClick={() =>
-              activeTab !== 'drafts' &&
-              void startViewTransition('Duyệt đề', () => setActiveTab('drafts'))
-            }
-            className={`hover:text-ink transition-colors whitespace-nowrap ${
-              activeTab === 'drafts' ? 'font-bold text-brand' : ''
-            }`}
-          >
-            2. Duyệt đề ({pendingDraftCount} cần duyệt)
-          </button>
-          <span aria-hidden="true">→</span>
-          <button
-            type="button"
-            onClick={() =>
-              activeTab !== 'weekly' &&
-              void startViewTransition('Bộ đề tuần', () => setActiveTab('weekly'))
-            }
-            className={`hover:text-ink transition-colors text-left sm:whitespace-nowrap ${
-              activeTab === 'weekly' ? 'font-bold text-brand' : ''
-            }`}
-          >
-            3. Bộ đề tuần ({rawUnassignedPool.length} chưa lên kệ · {rawOnShelfPool.length} đang mở cho Học viên)
-          </button>
-          <span aria-hidden="true">→</span>
-          <button
-            type="button"
-            onClick={() =>
-              activeTab !== 'bank' &&
-              void startViewTransition('Ngân hàng đề', () => setActiveTab('bank'))
-            }
-            className={`hover:text-ink transition-colors whitespace-nowrap ${
-              activeTab === 'bank' ? 'font-bold text-brand' : ''
-            }`}
-          >
-            4. Ngân hàng đề ({Math.max(allBankQuestions.length, rawApprovedPool.length)} tổng kho)
-          </button>
         </div>
       </div>
 
