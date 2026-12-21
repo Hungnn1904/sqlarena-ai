@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import {
   ArrowLeft,
+  CalendarRange,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   SlidersHorizontal,
@@ -19,6 +21,8 @@ import {
 } from 'lucide-react';
 import {
   getWeeklyCurrent,
+  getWeeklyOpenSets,
+  getWeeklyHistory,
   getWeeklyQuestions,
   getQuestionDetail,
   getQuestionSubmissions,
@@ -171,6 +175,11 @@ export default function LearnerWorkbench({
   const { startViewTransition, trackActiveViewLoad } = useViewTransition();
   const [viewMode, setViewMode] = useState<'list' | 'solve'>('list');
   const [weeklyMeta, setWeeklyMeta] = useState<any>(null);
+  const [openWeeklySets, setOpenWeeklySets] = useState<any[]>([]);
+  const [weeklyHistory, setWeeklyHistory] = useState<any[]>([]);
+  const [selectedShelfKey, setSelectedShelfKey] = useState<string>('current');
+  const [weeklyMenuOpen, setWeeklyMenuOpen] = useState<boolean>(false);
+  const weeklyMenuRef = useRef<HTMLDivElement | null>(null);
   const [questions, setQuestions] = useState<any[]>([]);
   const [loadingList, setLoadingList] = useState<boolean>(true);
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -180,7 +189,6 @@ export default function LearnerWorkbench({
 
   // Filters (Default collapsed: strictly 1 search row visible)
   const [filtersExpanded, setFiltersExpanded] = useState<boolean>(false);
-  const [sourceFilter, setSourceFilter] = useState<'ALL' | 'AI' | 'SEED'>('ALL');
   const [domainFilter, setDomainFilter] = useState<string>('ALL');
   const [sortOrder, setSortOrder] = useState<'difficulty_asc' | 'position_asc' | 'newest_first'>('position_asc');
   const [diffFilter, setDiffFilter] = useState<number | undefined>(undefined);
@@ -212,26 +220,55 @@ export default function LearnerWorkbench({
     }
   };
 
-  const loadQuestions = async () => {
+  const loadQuestions = async (overrideSetId?: number | null) => {
     setLoadingList(true);
     try {
-      const [meta, drained] = await trackActiveViewLoad(
-        Promise.all([
-          getWeeklyCurrent().catch(() => null),
-          drainPaginatedItems(
-            (page, pageSize) =>
-              getWeeklyQuestions({
-                difficulty: diffFilter,
-                skill_id: skillFilter,
-                solved: solvedFilter,
-                page,
-                page_size: pageSize,
-              }),
-            { pageSize: 1000, idKey: 'question_id' }
-          ),
-        ])
-      );
-      if (meta) setWeeklyMeta(meta);
+      const [openRes, hist] = await Promise.all([
+        getWeeklyOpenSets().catch(async () => {
+          const single = await getWeeklyCurrent().catch(() => null);
+          return { items: single ? [single] : [] };
+        }),
+        getWeeklyHistory(1).catch(() => ({ items: [] })),
+      ]);
+      const openList: any[] = openRes?.items || [];
+      const closedList: any[] = hist?.items || [];
+      setOpenWeeklySets(openList);
+      setWeeklyHistory(closedList);
+
+      const requestedOpenId =
+        overrideSetId !== undefined
+          ? overrideSetId
+          : selectedShelfKey.startsWith('set-')
+          ? Number(selectedShelfKey.slice(4))
+          : null;
+      const chosenOpen =
+        (requestedOpenId ? openList.find((x) => x.set_id === requestedOpenId) : null) ||
+        openList[0] ||
+        null;
+      setWeeklyMeta(chosenOpen);
+
+      if (chosenOpen && !selectedShelfKey.startsWith('closed-')) {
+        setSelectedShelfKey(`set-${chosenOpen.set_id}`);
+      } else if (!chosenOpen && closedList.length > 0 && !selectedShelfKey.startsWith('closed-')) {
+        setSelectedShelfKey(`closed-${closedList[0].set_id}`);
+      }
+
+      const drained = chosenOpen
+        ? await trackActiveViewLoad(
+            drainPaginatedItems(
+              (page, pageSize) =>
+                getWeeklyQuestions({
+                  difficulty: diffFilter,
+                  skill_id: skillFilter,
+                  solved: solvedFilter,
+                  set_id: chosenOpen.set_id,
+                  page,
+                  page_size: pageSize,
+                }),
+              { pageSize: 1000, idKey: 'question_id' }
+            ).catch(() => ({ items: [] }))
+          )
+        : { items: [] };
       const items = drained.items;
       setQuestions(items);
       if (
@@ -256,6 +293,24 @@ export default function LearnerWorkbench({
       .then(setSchemaInfo)
       .catch(() => null);
   }, []);
+
+  useEffect(() => {
+    if (!weeklyMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (weeklyMenuRef.current && !weeklyMenuRef.current.contains(e.target as Node)) {
+        setWeeklyMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setWeeklyMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [weeklyMenuOpen]);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -386,13 +441,6 @@ export default function LearnerWorkbench({
 
   const filteredQuestions = questions
     .filter((q) => {
-      if (sourceFilter === 'AI') {
-        const isAi = Boolean(q.source_draft_id) || q.is_source === false;
-        if (!isAi) return false;
-      } else if (sourceFilter === 'SEED') {
-        const isSeed = !q.source_draft_id && q.is_source !== false;
-        if (!isSeed) return false;
-      }
       if (domainFilter !== 'ALL' && getDomainCategory(q) !== domainFilter) return false;
       if (!matchesQuestionSearch(q, activeQuery)) return false;
       return true;
@@ -420,7 +468,6 @@ export default function LearnerWorkbench({
       : null;
 
   const activeAdvancedCount =
-    (sourceFilter !== 'ALL' ? 1 : 0) +
     (diffFilter !== undefined ? 1 : 0) +
     (domainFilter !== 'ALL' ? 1 : 0) +
     (skillFilter !== undefined ? 1 : 0) +
@@ -432,10 +479,148 @@ export default function LearnerWorkbench({
     setAppliedSearchQ(searchQ.trim());
   };
 
-  // VIEW 1: CLEAN EXERCISE LIST (SINGLE COMPACT SEARCH ROW BY DEFAULT)
+  // VIEW 1: CLEAN EXERCISE LIST (COMPACT WEEKLY TOC DROPDOWN + SINGLE SEARCH ROW)
   if (viewMode === 'list') {
+    const selectedClosedSet = weeklyHistory.find(
+      (h: any) => selectedShelfKey === `closed-${h.set_id}`
+    );
+    const totalWeeklySets = openWeeklySets.length + weeklyHistory.length;
+    const hasAnyWeeklySet = totalWeeklySets > 0;
+    const activeLabelTitle = selectedClosedSet
+      ? `Bộ #${selectedClosedSet.set_id}: ${selectedClosedSet.title}`
+      : weeklyMeta
+      ? `Bộ #${weeklyMeta.set_id}: ${weeklyMeta.title}`
+      : 'Chưa có bộ đề tuần đang mở';
+    const activeIsOpen = Boolean(weeklyMeta && !selectedClosedSet);
+    const activeCount = selectedClosedSet
+      ? selectedClosedSet.question_count
+      : weeklyMeta?.question_count ?? 0;
+
     return (
       <div className="space-y-4">
+        {hasAnyWeeklySet && (
+          <div ref={weeklyMenuRef} className="relative">
+            <div className="p-2.5 rounded-xl bg-surface border border-line flex flex-wrap items-center justify-between gap-2 tabular-nums">
+              <button
+                type="button"
+                aria-expanded={weeklyMenuOpen}
+                aria-haspopup="listbox"
+                onClick={() => setWeeklyMenuOpen((prev) => !prev)}
+                className="max-w-full flex-1 sm:flex-initial min-w-0 px-3 min-h-10 rounded-lg bg-canvas hover:bg-soft border border-line flex items-center gap-2 text-left transition-colors"
+              >
+                <CalendarRange className="w-4 h-4 text-brand shrink-0" />
+                <span className="text-xs font-semibold text-muted shrink-0">Mục lục chu kỳ:</span>
+                <span className="text-xs sm:text-sm font-bold text-ink min-w-0 truncate">
+                  {activeLabelTitle}
+                </span>
+                <span
+                  className={`shrink-0 px-2 py-0.5 rounded-md text-[11px] font-semibold ${
+                    activeIsOpen ? 'badge-easy' : 'bg-soft text-muted border border-line'
+                  }`}
+                >
+                  {activeIsOpen ? 'Đang mở' : 'Đã đóng'} · {activeCount} câu
+                </span>
+                <ChevronDown
+                  className={`w-4 h-4 text-muted shrink-0 ml-auto transition-transform ${
+                    weeklyMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              <div className="flex items-center gap-2 text-xs text-muted px-1 shrink-0">
+                <span>{totalWeeklySets} chu kỳ</span>
+                {activeIsOpen && weeklyMeta && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <span className="font-semibold text-brand">
+                      Đã giải {weeklyMeta.solved_count ?? 0}/{weeklyMeta.question_count ?? 0}
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {weeklyMenuOpen && (
+              <div
+                role="listbox"
+                aria-label="Mục lục bộ đề tuần"
+                className="absolute left-0 right-0 sm:right-auto sm:w-[32rem] max-w-full mt-1.5 z-30 rounded-xl bg-surface border border-line shadow-lg overflow-hidden"
+              >
+                <div className="px-3.5 py-2 bg-soft border-b border-line text-[11px] font-semibold text-muted uppercase tracking-wide flex items-center justify-between">
+                  <span>Danh sách chu kỳ bộ đề ({totalWeeklySets})</span>
+                  <span>Chọn để xem</span>
+                </div>
+                <div className="divide-y divide-line max-h-72 overflow-y-auto tabular-nums">
+                  {openWeeklySets.map((s: any) => {
+                    const key = `set-${s.set_id}`;
+                    const active = selectedShelfKey === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => {
+                          setSelectedShelfKey(key);
+                          setWeeklyMenuOpen(false);
+                          void loadQuestions(s.set_id);
+                        }}
+                        className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
+                          active ? 'bg-soft' : 'hover:bg-canvas'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs sm:text-sm font-bold text-ink truncate">
+                            Bộ #{s.set_id}: {s.title}
+                          </div>
+                          <div className="text-[11px] text-muted">
+                            Tuần bắt đầu: {s.week_start} · Đã giải {s.solved_count ?? 0}/
+                            {s.question_count ?? 0} câu
+                          </div>
+                        </div>
+                        <span className="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-semibold badge-easy">
+                          Đang mở · {s.question_count} câu
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {weeklyHistory.map((h: any) => {
+                    const key = `closed-${h.set_id}`;
+                    const active = selectedShelfKey === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => {
+                          setSelectedShelfKey(key);
+                          setWeeklyMenuOpen(false);
+                        }}
+                        className={`w-full px-3.5 py-2.5 flex items-center justify-between gap-3 text-left transition-colors ${
+                          active ? 'bg-soft' : 'hover:bg-canvas'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs sm:text-sm font-semibold text-ink truncate">
+                            Bộ #{h.set_id}: {h.title}
+                          </div>
+                          <div className="text-[11px] text-muted">
+                            Tuần bắt đầu: {h.week_start}
+                          </div>
+                        </div>
+                        <span className="shrink-0 px-2 py-0.5 rounded-md text-[11px] font-semibold bg-soft text-muted border border-line">
+                          Đã đóng · {h.question_count} câu
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Single-Row Search & Expandable Filter Toolbar */}
         <div className="p-3.5 rounded-xl bg-surface border border-line space-y-3.5">
           <form
@@ -493,29 +678,27 @@ export default function LearnerWorkbench({
 
           {filtersExpanded && (
             <div className="pt-3.5 border-t border-line space-y-3.5">
-              {/* Row 1 inside expanded: Question Source + Difficulty */}
+              {/* Row 1 inside expanded: All Exercises Reset + Difficulty */}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {[
-                    { id: 'ALL', label: 'Tất cả bài tập' },
-                    { id: 'AI', label: 'Đề AI mới sinh' },
-                    { id: 'SEED', label: 'Đề gốc chuẩn' },
-                  ].map((src) => {
-                    const active = sourceFilter === src.id;
-                    return (
-                      <button
-                        key={src.id}
-                        type="button"
-                        data-solid-btn={active ? 'true' : undefined}
-                        onClick={() => setSourceFilter(src.id as 'ALL' | 'AI' | 'SEED')}
-                        className={`px-3 min-h-9 rounded-lg text-xs font-semibold whitespace-nowrap ${
-                          active ? 'btn-primary' : 'btn-secondary'
-                        }`}
-                      >
-                        {src.label}
-                      </button>
-                    );
-                  })}
+                  <button
+                    type="button"
+                    data-solid-btn={activeAdvancedCount === 0 && !activeQuery ? 'true' : undefined}
+                    onClick={() => {
+                      setDiffFilter(undefined);
+                      setDomainFilter('ALL');
+                      setSkillFilter(undefined);
+                      setSolvedFilter(undefined);
+                      setSortOrder('position_asc');
+                      setSearchQ('');
+                      setAppliedSearchQ('');
+                    }}
+                    className={`px-3 min-h-9 rounded-lg text-xs font-semibold whitespace-nowrap ${
+                      activeAdvancedCount === 0 && !activeQuery ? 'btn-primary' : 'btn-secondary'
+                    }`}
+                  >
+                    Tất cả bài tập
+                  </button>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -643,6 +826,25 @@ export default function LearnerWorkbench({
                   <tr>
                     <td colSpan={5} className="py-12 text-center text-sm text-muted">
                       Đang tải danh sách câu hỏi…
+                    </td>
+                  </tr>
+                ) : selectedClosedSet ? (
+                  <tr>
+                    <td colSpan={5} className="py-12 px-4 text-center text-sm text-muted">
+                      <div className="font-semibold text-ink mb-1">
+                        Bộ #{selectedClosedSet.set_id}: {selectedClosedSet.title} đã đóng chu kỳ ({selectedClosedSet.question_count} câu)
+                      </div>
+                      <div>
+                        {weeklyMeta
+                          ? `Chọn Bộ #${weeklyMeta.set_id} đang mở ở thanh phía trên để làm bài, hoặc nhờ Giảng viên bấm "Mở lại chu kỳ" cho bộ này.`
+                          : 'Hiện chưa có bộ đề tuần nào đang mở. Nhờ Giảng viên bấm "Mở lại chu kỳ" trong mục Quản trị → Bộ đề tuần.'}
+                      </div>
+                    </td>
+                  </tr>
+                ) : !weeklyMeta ? (
+                  <tr>
+                    <td colSpan={5} className="py-12 px-4 text-center text-sm text-muted">
+                      Hiện chưa có bộ đề tuần nào đang mở cho Học viên.
                     </td>
                   </tr>
                 ) : filteredQuestions.length > 0 ? (

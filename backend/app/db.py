@@ -129,6 +129,19 @@ def ensure_runtime_schema() -> None:
             )
         conn.exec_driver_sql(FEEDBACK_SCHEMA_DDL)
         conn.exec_driver_sql(COMMENTS_SCHEMA_DDL)
+        # Cho phép mở đồng thời nhiều bộ đề tuần (Admin tùy chọn mở/đóng từng bộ hoặc tất cả)
+        conn.exec_driver_sql("DROP INDEX IF EXISTS live.weekly_sets_one_published_idx")
+        # Tự động đồng bộ các câu còn 'archived' thuộc bộ đề đang 'published' về 'ready' để số lượng Admin & Học viên luôn khớp 100%
+        conn.exec_driver_sql(
+            """UPDATE live.questions SET status = 'ready', archived_at = NULL
+               WHERE status = 'archived'
+                 AND question_id IN (
+                   SELECT wsi.question_id
+                   FROM live.weekly_set_items wsi
+                   JOIN live.weekly_sets ws USING (set_id)
+                   WHERE ws.status = 'published' AND NOT wsi.is_voided
+                 )"""
+        )
         # Tự động dọn các câu đã retired/voided còn sót trên kệ Làm bài và đồng bộ trạng thái rejected tại Duyệt đề
         stale_sets = [
             r["set_id"]

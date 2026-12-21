@@ -28,8 +28,8 @@ export default function FlowDiagram() {
     <div className="bg-surface border border-line rounded-xl p-6 space-y-3 text-sm text-text2">
       <div><FlowNode label="1. Chọn đặc tả kỹ năng (Target Spec)" color="cyan" /></div>
       <div><FlowNode label="2. Planner lập khung Blueprint & đánh giá rủi ro nhập nhằng" /></div>
-      <div><FlowNode label="3. Model A (Generator) sinh câu hỏi tiếng Việt & SQL mẫu" color="green" /></div>
-      <div><FlowNode label="4. Model B (Reviewer) giải độc lập 3 lần trên PostgreSQL 17" color="amber" /></div>
+      <div><FlowNode label="3. Bộ sinh đề tạo câu hỏi tiếng Việt &amp; yêu cầu đầu ra" color="green" /></div>
+      <div><FlowNode label="4. Bộ kiểm duyệt giải độc lập 3 lượt trên PostgreSQL 17" color="amber" /></div>
       <div><FlowNode label="5. Đối chiếu kết quả & chuyển sang hàng đợi kiểm duyệt" color="cyan" /></div>
     </div>
   );

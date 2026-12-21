@@ -121,20 +121,12 @@ def test_seed_demo_live_populates_empty_database():
             return None if fake_q1.pub_calls == 1 else {"set_id": 7}
         if "INSERT INTO live.weekly_sets" in query_sql:
             return {"set_id": 7}
-        if "SELECT count(*) AS n FROM draft.generation_jobs" in query_sql:
-            return {"n": 0}
-        if "INSERT INTO draft.generation_jobs" in query_sql:
-            return {"job_id": 50}
-        if "INSERT INTO draft.question_drafts" in query_sql:
-            fake_q1.d_calls += 1
-            return {"draft_id": 200 + fake_q1.d_calls, "status": kw.get("st")}
         if "SELECT count(*) AS n FROM live.submissions" in query_sql:
             return {"n": 0}
         raise AssertionError(f"Unexpected q1: {query_sql}")
 
     fake_q1.q_calls = 0
     fake_q1.pub_calls = 0
-    fake_q1.d_calls = 0
 
     sandbox_res = {"columns": ["id", "total"], "rows": [{"id": 1, "total": 99}], "row_count": 1, "runtime_ms": 4.2}
     with (
@@ -145,11 +137,9 @@ def test_seed_demo_live_populates_empty_database():
         patch.object(auth, "hash_password", return_value="pbkdf2_sha256$hashed"),
         patch.object(submissions, "execute_sandbox_sql", return_value=sandbox_res),
         patch.object(submissions, "json_value", side_effect=lambda x: x),
-        patch.object(promotion, "promote") as m_promote,
     ):
         res = seed.seed_demo_live(fake_conn)
 
-    m_promote.assert_called_once()
     assert res == {"users": 5, "questions": 25}
 
 

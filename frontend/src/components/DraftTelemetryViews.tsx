@@ -191,7 +191,7 @@ export function DraftAcceptanceDossier({
             <div className="pt-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-bold text-ink">
-                  3. Chỉ số đồng thuận &amp; Đối chiếu lời giải Model B
+                  3. Chỉ số đồng thuận &amp; Đối chiếu các lượt giải độc lập
                 </span>
                 <span className="badge-info px-2 py-0.5 rounded text-xs font-semibold tabular-nums">
                   Đồng thuận: {cons.matching_count ?? 0}/{cons.total_samples ?? 0} mẫu ({cons.consensus_pct ?? 0}%)

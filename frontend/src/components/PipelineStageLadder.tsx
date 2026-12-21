@@ -107,20 +107,31 @@ function computeSubstepStates(
 
 export function JobActivePipelineBanner({
   job,
+  activeJobs = [],
   elapsedSec,
   activeModel,
 }: {
   job: any;
+  activeJobs?: any[];
   elapsedSec: number;
   activeModel?: string | null;
 }) {
-  if (!job) return null;
-  const isFailed = job.status === 'failed';
-  const isRunning = job.status === 'running' || job.status === 'queued';
+  if (!job && activeJobs.length === 0) return null;
+  const isRunning =
+    activeJobs.length > 0 || job?.status === 'running' || job?.status === 'queued';
+  const isFailed = !isRunning && job?.status === 'failed';
   if (!isRunning && !isFailed) return null;
 
-  const created = Number(job.created_count ?? 0);
-  const requested = Math.max(1, Number(job.requested_count ?? 1));
+  const created =
+    activeJobs.length > 0
+      ? activeJobs.reduce((acc, j) => acc + Number(j.created_count ?? 0), 0)
+      : Number(job?.created_count ?? 0);
+  const requested = Math.max(
+    1,
+    activeJobs.length > 0
+      ? activeJobs.reduce((acc, j) => acc + Number(j.requested_count ?? 1), 0)
+      : Number(job?.requested_count ?? 1)
+  );
   const activeStage = PIPELINE_STAGE_CATALOG[0];
   const subStepIdx = elapsedSec < 3 ? 0 : elapsedSec < 6 ? 1 : 2;
   const jobPct = Math.min(95, Math.round(((created + 0.35) / requested) * 100));
@@ -130,8 +141,8 @@ export function JobActivePipelineBanner({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-bold text-ink tabular-nums">
           {isFailed
-            ? `Đợt sinh đề #${job.job_id} dừng do sự cố (${created}/${requested} câu)`
-            : `Đang thực thi Đợt #${job.job_id}: đang sinh câu ${Math.min(created + 1, requested)}/${requested}`}
+            ? `Tiến trình sinh đề AI dừng do sự cố (${created}/${requested} câu)`
+            : `Đang sinh đề AI: câu ${Math.min(created + 1, requested)}/${requested}`}
         </span>
         <div className="flex flex-wrap items-center gap-1.5 tabular-nums">
           {activeModel && (

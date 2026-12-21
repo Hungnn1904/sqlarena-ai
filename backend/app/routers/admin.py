@@ -270,6 +270,24 @@ def close_weekly_set(set_id: int, admin: dict = Depends(require_admin)):
         return weekly.close(conn, admin, set_id)
 
 
+@router.post("/weekly-sets/open-all", tags=["admin-weekly"])
+def open_all_weekly_sets(admin: dict = Depends(require_admin)):
+    with begin() as conn:
+        return weekly.open_all(conn, admin)
+
+
+@router.post("/weekly-sets/close-all", tags=["admin-weekly"])
+def close_all_weekly_sets(admin: dict = Depends(require_admin)):
+    with begin() as conn:
+        return weekly.close_all(conn, admin)
+
+
+@router.post("/weekly-sets/{set_id}/reopen", tags=["admin-weekly"])
+def reopen_weekly_set(set_id: int, admin: dict = Depends(require_admin)):
+    with begin() as conn:
+        return weekly.reopen(conn, admin, set_id)
+
+
 # ---------------------------------------------------------------- catalog / settings / usage
 @router.get("/skills", tags=["admin-catalog"])
 def skills():
@@ -336,13 +354,9 @@ def llm_usage():
     gw = eng.get_gateway_status()
     active_provider = "apithat.dev" if gw.get("valid") else "ai-pipeline"
     raw_pref = gw.get("preferred_model") or ""
-    pref = (
-        (gw.get("most_stable_model") or (gw.get("available_models") or [None])[0] or "gpt-6.1-terra")
-        if raw_pref in ("", "auto-rotate", "auto-best")
-        else raw_pref
-    )
+    gen_m, rev_m = eng.resolve_role_models(gw.get("available_models") or [], raw_pref)
     models = (
-        {"generator": pref, "reviewer": pref, "auditor": pref}
+        {"generator": gen_m, "reviewer": rev_m, "auditor": rev_m}
         if gw.get("valid")
         else {"generator": "Model A", "reviewer": "Model B", "auditor": "Auditor"}
     )

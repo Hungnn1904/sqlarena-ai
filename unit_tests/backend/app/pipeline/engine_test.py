@@ -25,6 +25,14 @@ class _FakeHttpResp:
         return False
 
 
+_FAKE_KEY_LIVE = "sk-" + "live-1234567890abcdef"
+_FAKE_KEY_HEX = "sk-" + "live-abcdef1234567890"
+_FAKE_KEY_VALID = "sk-" + "valid-1234567890abcdef"
+_FAKE_KEY_EXPIRED = "sk-" + "expired-1234567890abcdef"
+_FAKE_KEY_SERVERERR = "sk-" + "servererr-1234567890abcdef"
+_FAKE_KEY_NETERR = "sk-" + "neterr-1234567890abcdef"
+
+
 def test_url_normalization_key_masking_and_clean_json_extraction():
     assert eng._normalize_apithat_base(None) == "https://apithat.dev/v1"
     assert eng._normalize_apithat_base("https://apithat.dev") == "https://apithat.dev/v1"
@@ -33,7 +41,7 @@ def test_url_normalization_key_masking_and_clean_json_extraction():
     assert eng._mask_secret("") is None
     assert eng._mask_secret("sk-your-demo-key") is None
     assert eng._mask_secret("1234567890") == "***"
-    assert eng._mask_secret("sk-live-1234567890abcdef") == "sk-l...cdef"
+    assert eng._mask_secret(_FAKE_KEY_LIVE) == "sk-l...cdef"
 
     assert json.loads(eng._extract_clean_json("```json\n{\"ok\": true}\n```")) == {"ok": True}
     assert json.loads(eng._extract_clean_json(" commentary before {\"a\": 1} trailing ")) == {"a": 1}
@@ -73,7 +81,7 @@ def test_merged_env_set_runtime_gateway_key_status_and_load_config(tmp_path: Pat
 
         models_json = json.dumps({"data": [{"id": "gpt-5.6-sol"}, {"id": "whisper-1"}]})
         with patch("urllib.request.urlopen", return_value=_FakeHttpResp(models_json)):
-            info = eng.set_runtime_gateway_key("sk-live-1234567890abcdef", persist_env=True)
+            info = eng.set_runtime_gateway_key(_FAKE_KEY_LIVE, persist_env=True)
             assert info["valid"] is True and info["preferred_model"] == "gpt-5.6-sol"
             st_ok = eng.get_gateway_status()
             assert st_ok["valid"] is True
@@ -84,9 +92,9 @@ def test_merged_env_set_runtime_gateway_key_status_and_load_config(tmp_path: Pat
             patch.object(eng.os, "chmod", side_effect=OSError("ro fs")),
             patch.object(Path, "mkdir", side_effect=OSError("ro dir")),
         ):
-            fb = eng.set_runtime_gateway_key("sk-live-1234567890abcdef", preferred_model="gpt-6.1-terra", persist_env=True)
+            fb = eng.set_runtime_gateway_key(_FAKE_KEY_LIVE, preferred_model="gpt-6.1-terra", persist_env=True)
             assert fb["preferred_model"] == "gpt-5.6-sol"
-            ar = eng.set_runtime_gateway_key("sk-live-1234567890abcdef", preferred_model="auto-rotate", persist_env=False)
+            ar = eng.set_runtime_gateway_key(_FAKE_KEY_LIVE, preferred_model="auto-rotate", persist_env=False)
             assert ar["preferred_model"] == "auto-rotate" and eng.get_gateway_status()["preferred_model"] == "auto-rotate"
 
         # get_gateway_status khi probe báo lỗi
@@ -101,7 +109,7 @@ def test_merged_env_set_runtime_gateway_key_status_and_load_config(tmp_path: Pat
             assert cfg["MAX_RETRIES"] == 2
             assert cfg["REVIEW_REPAIR_ROUNDS"] == 1
             assert cfg["MODEL_NAME"] == "llama3"
-            assert cfg["APITHAT_API_KEY"] == "sk-live-1234567890abcdef"
+            assert cfg["APITHAT_API_KEY"] == _FAKE_KEY_LIVE
         finally:
             eng.arena.dotenv_values = orig_dv
 
@@ -119,9 +127,9 @@ def test_probe_apithat_key_filters_models_and_maps_http_and_network_errors():
         ]
     })
     with patch("urllib.request.urlopen", return_value=_FakeHttpResp(payload)) as mock_open:
-        models = eng.probe_apithat_key("sk-valid-1234567890abcdef")
+        models = eng.probe_apithat_key(_FAKE_KEY_VALID)
         assert models == ["gpt-6.1-terra", "gpt-5.6-sol", "custom-sql-model"]
-        assert eng.probe_apithat_key("sk-valid-1234567890abcdef") == models
+        assert eng.probe_apithat_key(_FAKE_KEY_VALID) == models
         assert mock_open.call_count == 1
 
     eng.clear_runtime_gateway_override()
@@ -129,7 +137,7 @@ def test_probe_apithat_key_filters_models_and_maps_http_and_network_errors():
     try:
         with patch("urllib.request.urlopen", side_effect=err_401):
             with pytest.raises(ValueError, match="401"):
-                eng.probe_apithat_key("sk-expired-1234567890abcdef")
+                eng.probe_apithat_key(_FAKE_KEY_EXPIRED)
     finally:
         err_401.close()
 
@@ -137,13 +145,13 @@ def test_probe_apithat_key_filters_models_and_maps_http_and_network_errors():
     try:
         with patch("urllib.request.urlopen", side_effect=err_503):
             with pytest.raises(ValueError, match="503"):
-                eng.probe_apithat_key("sk-servererr-1234567890abcdef")
+                eng.probe_apithat_key(_FAKE_KEY_SERVERERR)
     finally:
         err_503.close()
 
     with patch("urllib.request.urlopen", side_effect=urllib.error.URLError("DNS lookup failed")):
         with pytest.raises(ValueError, match="Lỗi mạng"):
-            eng.probe_apithat_key("sk-neterr-1234567890abcdef")
+            eng.probe_apithat_key(_FAKE_KEY_NETERR)
 
 
 def test_gateway_request_passthrough_tags_prompt_compaction_and_claude_messages(monkeypatch):
@@ -155,7 +163,7 @@ def test_gateway_request_passthrough_tags_prompt_compaction_and_claude_messages(
         assert eng.gateway_or_ollama_request({}, "/api/generate", {"prompt": "hi"}) == {"raw": True}
         assert m_raw.call_count == 1
 
-    cfg = {"APITHAT_API_KEY": "sk-live-abcdef1234567890", "APITHAT_BASE_URL": "https://apithat.dev/v1"}
+    cfg = {"APITHAT_API_KEY": _FAKE_KEY_HEX, "APITHAT_BASE_URL": "https://apithat.dev/v1"}
     tags = eng.gateway_or_ollama_request(cfg, "/api/tags")
     assert any(m["name"] == "llama3" for m in tags["models"])
 
@@ -242,7 +250,7 @@ def test_gateway_request_passthrough_tags_prompt_compaction_and_claude_messages(
         patch("urllib.request.urlopen", side_effect=_capture_open),
     ):
         eng.gateway_or_ollama_request({**cfg, "APITHAT_MODEL": "gpt-5.6-sol"}, "/api/generate", {"prompt": "SELECT 1"})
-    assert sent_models == ["gpt-6.1-sol"]
+    assert sent_models == ["gpt-6-sol"]
 
     # 5) Instant fallback on primary model failure + sticky promotion of the proven most-stable model on next call
     eng.clear_runtime_gateway_override()
@@ -255,19 +263,24 @@ def test_gateway_request_passthrough_tags_prompt_compaction_and_claude_messages(
             raise TimeoutError("primary model timed out")
         return _FakeHttpResp(non_stream)
 
+    assert eng.resolve_role_models(["gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol", "gpt-6-astra"]) == ("gpt-6.1-sol", "gpt-6-sol")
+    assert eng.resolve_role_models(["gpt-5.6-sol"], "claude-sonnet-5-5") == ("claude-sonnet-5-5", "claude-sonnet-5-5")
+
     with (
-        patch.object(eng, "probe_apithat_key", return_value=["gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-sol"]),
+        patch.object(eng, "probe_apithat_key", return_value=["gpt-6.1-terra", "gpt-6-sol"]),
         patch("urllib.request.urlopen", side_effect=_flaky_primary_open),
     ):
-        first_res = eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": "SELECT 1"})
-        assert first_res["gateway_model"] == "gpt-6.1-sol"
-        assert attempted_models == ["gpt-6.1-terra", "gpt-6.1-sol"]
+        first_res = eng.gateway_or_ollama_request(
+            cfg, "/api/generate", {"prompt": "SELECT 1", "format": {"properties": {"title": {"type": "string"}}}}
+        )
+        assert first_res["gateway_model"] == "gpt-6-sol"
+        assert attempted_models == ["gpt-6.1-terra", "gpt-6-sol"]
 
-        # Next call goes straight to proven stable gpt-6.1-sol without hitting quarantined gpt-6.1-terra
+        # Next call goes straight to proven stable gpt-6-sol without hitting quarantined gpt-6.1-terra
         attempted_models.clear()
         second_res = eng.gateway_or_ollama_request(cfg, "/api/generate", {"prompt": "SELECT 2"})
-        assert second_res["gateway_model"] == "gpt-6.1-sol"
-        assert attempted_models == ["gpt-6.1-sol"]
+        assert second_res["gateway_model"] == "gpt-6-sol"
+        assert attempted_models == ["gpt-6-sol"]
 
         # AI Coach live gateway helper uses the same best-model + instant fallback router
         coach_json = json.dumps({
@@ -295,7 +308,7 @@ def test_gateway_request_passthrough_tags_prompt_compaction_and_claude_messages(
                 config=cfg,
             )
             assert live_coach is not None
-            assert live_coach["model_used"] == "gpt-6.1-sol"
+            assert live_coach["model_used"] == "gpt-6-sol"
             assert live_coach["clean_score"] == 94
             assert live_coach["interview_q"] == "Index nào tối ưu?"
 

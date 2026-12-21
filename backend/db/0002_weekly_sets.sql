@@ -11,7 +11,7 @@ CREATE TABLE live.weekly_sets (
   CONSTRAINT closed_has_timestamp CHECK (status <> 'closed' OR closed_at IS NOT NULL)
 );
 COMMENT ON COLUMN live.weekly_sets.week_start IS 'Ngày bắt đầu tuần theo múi giờ ứng dụng (mặc định Asia/Ho_Chi_Minh).';
-CREATE UNIQUE INDEX weekly_sets_one_published_idx ON live.weekly_sets (status) WHERE status = 'published';
+-- Cho phép mở đồng thời nhiều bộ đề tuần (Admin tùy chọn mở/đóng từng bộ hoặc mở/đóng tất cả).
 
 CREATE TABLE live.weekly_set_items (
   set_id      int      NOT NULL REFERENCES live.weekly_sets (set_id) ON DELETE CASCADE,

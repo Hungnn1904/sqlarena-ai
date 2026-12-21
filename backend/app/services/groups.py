@@ -358,7 +358,10 @@ def publish(conn: Connection, admin: dict, group_id: int, mode: str = "append_ac
     draft_set_map = {qid: info["set_id"] for qid, info in existing_ws.items() if info["set_status"] == "draft"}
 
     if mode == "append_active":
-        pub_set = q1(conn, "SELECT * FROM live.weekly_sets WHERE status='published' FOR UPDATE")
+        pub_set = q1(
+            conn,
+            "SELECT * FROM live.weekly_sets WHERE status='published' ORDER BY published_at DESC NULLS LAST, set_id DESC LIMIT 1 FOR UPDATE",
+        )
         if not pub_set:
             ws_date = _pick_free_week_start(conn)
             s_title = (set_title or grp["name"])[:100]
@@ -378,8 +381,8 @@ def publish(conn: Connection, admin: dict, group_id: int, mode: str = "append_ac
             ex(conn, "INSERT INTO live.weekly_set_items (set_id, question_id, position) VALUES (:s, :q, :p)", s=sid, q=qid, p=next_pos)
             inserted_count += 1
     elif mode == "new_weekly_set":
-        old_pub = q1(conn, "SELECT * FROM live.weekly_sets WHERE status='published' FOR UPDATE")
-        if old_pub:
+        old_pubs = q(conn, "SELECT * FROM live.weekly_sets WHERE status='published' ORDER BY set_id ASC FOR UPDATE")
+        for old_pub in old_pubs:
             for h in weekly.CLOSE_HOOKS:
                 h(conn, old_pub["set_id"])
             ex(

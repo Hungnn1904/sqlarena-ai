@@ -264,6 +264,26 @@ def load_engine_config(overrides: dict | None = None) -> dict:
     return cfg
 
 
+def resolve_role_models(active_pool: list[str], preferred_model: str | None = None) -> tuple[str, str]:
+    """Tách 2 model vật lý ổn định & tiết kiệm (gpt-6.1-sol sinh đề, gpt-6-sol duyệt đề) trên cùng 1 key apithat.dev."""
+    pool = [m for m in (active_pool or list(_GATEWAY_ROTATION_POOL)) if m]
+    if not pool:
+        return "gpt-6.1-sol", "gpt-6-sol"
+    req = str(preferred_model or "").strip()
+    if req and req not in mr.AUTO_MODEL_ALIASES and (req in pool or req.startswith("claude-")):
+        return req, req
+
+    gen_model = "gpt-6.1-sol" if "gpt-6.1-sol" in pool else pool[0]
+    if "gpt-6-sol" in pool and "gpt-6-sol" != gen_model:
+        rev_model = "gpt-6-sol"
+    elif "gpt-6-astra" in pool and "gpt-6-astra" != gen_model:
+        rev_model = "gpt-6-astra"
+    else:
+        distinct = [m for m in pool if m != gen_model]
+        rev_model = distinct[0] if distinct else gen_model
+    return gen_model, rev_model
+
+
 def gateway_or_ollama_request(config: dict, path: str, body: dict | None = None) -> dict:
     api_key = (config.get("APITHAT_API_KEY") or os.environ.get("APITHAT_API_KEY") or _merged_env().get("APITHAT_API_KEY") or "").strip()
     if not api_key or api_key.startswith("sk-your-"):
@@ -294,17 +314,19 @@ def gateway_or_ollama_request(config: dict, path: str, body: dict | None = None)
     req_model = str(runtime_pref or config.get("APITHAT_MODEL") or (body or {}).get("model") or "").strip()
     if req_model == "gpt-5.6-sol" and not runtime_pref and any(m.startswith("gpt-6") for m in active_pool):
         req_model = "auto-rotate"
-    effective_pref = (
+    is_model_a = bool((_ctx.get() and _ctx.get().stage == "model_a") or (isinstance(fmt, dict) and "title" in (fmt.get("properties") or {})))
+    base_pref = (
         ""
         if (probed_ok and req_model and req_model not in mr.AUTO_MODEL_ALIASES and req_model not in discovered_all and not req_model.startswith("claude-"))
         else req_model
     )
+    gen_model, rev_model = resolve_role_models(active_pool, base_pref)
+    effective_pref = gen_model if is_model_a else rev_model
     candidates = mr.GLOBAL_STABILITY_TRACKER.rank_candidates(active_pool, preferred_model=effective_pref)
     max_attempts = max(1, min(int(opts.get("max_attempts", 4)), 4))
     req_timeout = max(5, min(int(opts.get("timeout_sec", 45)), 60))
 
     last_err = "unknown"
-    is_model_a = bool((_ctx.get() and _ctx.get().stage == "model_a") or (isinstance(fmt, dict) and "title" in (fmt.get("properties") or {})))
     public_model = "llama3" if is_model_a else "qwen2.5-coder:7b"
     max_tok = 1500 if is_model_a else 1200
     for candidate_model in candidates[:max_attempts]:

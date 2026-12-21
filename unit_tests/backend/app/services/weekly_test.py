@@ -172,19 +172,13 @@ def test_replace_items_remove_item_publish_close_and_retire():
         assert weekly.remove_item(object(), admin, 7, 5) == {"set_id": 7}
         assert m_rm_ex.call_count == 3
 
-    # publish: non-draft, có bộ khác đang mở, bộ rỗng, câu hỏi lỗi, và thành công
+    # publish: non-draft, bộ rỗng, câu hỏi lỗi, và thành công (cho phép mở song song nhiều bộ)
     with patch.object(weekly, "_lock_set", return_value=_sample_set(status="published")):
         with pytest.raises(ApiError):
             weekly.publish(object(), admin, 7)
 
-    with patch.object(weekly, "_lock_set", return_value=_sample_set()), patch.object(weekly, "q1", return_value={"x": 1}):
-        with pytest.raises(ApiError) as e_other:
-            weekly.publish(object(), admin, 7)
-        assert e_other.value.code == "ANOTHER_SET_PUBLISHED"
-
     with (
         patch.object(weekly, "_lock_set", return_value=_sample_set()),
-        patch.object(weekly, "q1", return_value=None),
         patch.object(weekly, "_items", return_value=[]),
     ):
         with pytest.raises(ApiError) as e_emp:
@@ -193,7 +187,6 @@ def test_replace_items_remove_item_publish_close_and_retire():
 
     with (
         patch.object(weekly, "_lock_set", return_value=_sample_set()),
-        patch.object(weekly, "q1", return_value=None),
         patch.object(weekly, "_items", return_value=[{"question_id": 1, "status": "ready", "is_flagged": True}]),
         patch.object(weekly, "_test_problems", return_value={}),
     ):
@@ -203,7 +196,6 @@ def test_replace_items_remove_item_publish_close_and_retire():
 
     with (
         patch.object(weekly, "_lock_set", return_value=_sample_set()),
-        patch.object(weekly, "q1", return_value=None),
         patch.object(weekly, "_items", return_value=[{"question_id": 1, "status": "ready", "is_flagged": False}]),
         patch.object(weekly, "_test_problems", return_value={}),
         patch.object(weekly, "ex", return_value=1),

@@ -18,18 +18,25 @@ def weekly_current(user: dict = Depends(current_user)):
         return weekly.learner_view(conn, user["user_id"])
 
 
+@router.get("/weekly/open")
+def weekly_open_sets(user: dict = Depends(current_user)):
+    with begin() as conn:
+        return weekly.learner_open_sets(conn, user["user_id"])
+
+
 @router.get("/weekly/current/questions")
 def weekly_current_questions(
     difficulty: int | None = Query(None, ge=1, le=3),
     skill_id: int | None = Query(None),
     solved: bool | None = Query(None),
     q: str | None = Query(None, max_length=100),
+    set_id: int | None = Query(None, ge=1),
     page: int = Query(1, ge=1),
     page_size: int = Query(1000, ge=1, le=5000),
     user: dict = Depends(current_user),
 ):
     with begin() as conn:
-        return weekly.learner_questions(conn, difficulty, skill_id, solved, q, page, page_size, user["user_id"])
+        return weekly.learner_questions(conn, difficulty, skill_id, solved, q, page, page_size, user["user_id"], set_id=set_id)
 
 
 @router.get("/weekly/history")

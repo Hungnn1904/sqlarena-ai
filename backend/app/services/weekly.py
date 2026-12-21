@@ -216,8 +216,6 @@ def publish(conn: Connection, admin: dict, set_id: int) -> dict:
     s = _lock_set(conn, set_id)
     if s["status"] != "draft":
         raise conflict("INVALID_STATE", f"Chỉ publish được bộ đề DRAFT (hiện: {s['status']})", {"status": s["status"]})
-    if q1(conn, "SELECT 1 AS x FROM live.weekly_sets WHERE status='published'"):
-        raise conflict("ANOTHER_SET_PUBLISHED", "Đang có bộ đề khác được PUBLISH; đóng tuần đó trước")
     items = _items(conn, set_id)
     if not items:
         raise conflict("EMPTY_SET", "Không publish bộ đề rỗng")
@@ -244,6 +242,73 @@ def close(conn: Connection, admin: dict, set_id: int) -> dict:
     audit.log(conn, admin["user_id"], "weekly_set.close", "weekly_set", set_id, {"archived": archived, "hooks": [r for r in results if r]})
     warnings = [] if CLOSE_HOOKS else ["weekly_results/pass_rate CHƯA được tính: module xếp hạng chưa đăng ký CLOSE_HOOKS"]
     return _view(conn, q1(conn, "SELECT * FROM live.weekly_sets WHERE set_id=:i", i=set_id), warnings)
+
+
+def reopen(conn: Connection, admin: dict, set_id: int) -> dict:
+    """Mở lại một bộ đề tuần đã đóng (closed → published) và khôi phục câu archived → ready, không tự đóng các bộ đang mở khác."""
+    s = _lock_set(conn, set_id)
+    if s["status"] != "closed":
+        raise conflict("INVALID_STATE", f"Chỉ mở lại được bộ đề ĐÃ ĐÓNG (hiện: {s['status']})", {"status": s["status"]})
+    restored = ex(
+        conn,
+        """UPDATE live.questions SET status='ready', archived_at=NULL
+           WHERE status='archived' AND question_id IN (SELECT question_id FROM live.weekly_set_items WHERE set_id=:s)""",
+        s=set_id,
+    )
+    ex(conn, "UPDATE live.weekly_sets SET status='published', closed_at=NULL WHERE set_id=:i", i=set_id)
+    audit.log(conn, admin["user_id"], "weekly_set.reopen", "weekly_set", set_id, {"restored": restored})
+    return get(conn, set_id)
+
+
+def open_all(conn: Connection, admin: dict) -> dict:
+    """Mở đồng thời toàn bộ các bộ đề tuần đang ở trạng thái ĐÃ ĐÓNG (closed → published) và đồng bộ câu archived → ready."""
+    closed_sets = q(conn, "SELECT set_id FROM live.weekly_sets WHERE status='closed' ORDER BY set_id ASC FOR UPDATE")
+    opened_ids: list[int] = []
+    for row in closed_sets:
+        sid = row["set_id"]
+        ex(
+            conn,
+            """UPDATE live.questions SET status='ready', archived_at=NULL
+               WHERE status='archived' AND question_id IN (SELECT question_id FROM live.weekly_set_items WHERE set_id=:s)""",
+            s=sid,
+        )
+        ex(conn, "UPDATE live.weekly_sets SET status='published', closed_at=NULL WHERE set_id=:i", i=sid)
+        opened_ids.append(sid)
+    # Tự chữa bất kỳ câu 'archived' nào còn kẹt trong bộ đề đã 'published'
+    ex(
+        conn,
+        """UPDATE live.questions SET status='ready', archived_at=NULL
+           WHERE status='archived'
+             AND question_id IN (
+               SELECT wsi.question_id FROM live.weekly_set_items wsi
+               JOIN live.weekly_sets ws USING (set_id)
+               WHERE ws.status='published' AND NOT wsi.is_voided
+             )""",
+    )
+    if opened_ids:
+        audit.log(conn, admin["user_id"], "weekly_set.open_all", "weekly_set", "all", {"opened_set_ids": opened_ids})
+    return {"opened_count": len(opened_ids), "opened_set_ids": opened_ids}
+
+
+def close_all(conn: Connection, admin: dict) -> dict:
+    """Đóng đồng thời toàn bộ các bộ đề tuần ĐANG MỞ (published → closed)."""
+    pub_sets = q(conn, "SELECT set_id FROM live.weekly_sets WHERE status='published' ORDER BY set_id ASC FOR UPDATE")
+    closed_ids: list[int] = []
+    for row in pub_sets:
+        sid = row["set_id"]
+        for h in CLOSE_HOOKS:
+            h(conn, sid)
+        ex(
+            conn,
+            """UPDATE live.questions SET status='archived', archived_at=now()
+               WHERE status='ready' AND question_id IN (SELECT question_id FROM live.weekly_set_items WHERE set_id=:s)""",
+            s=sid,
+        )
+        ex(conn, "UPDATE live.weekly_sets SET status='closed', closed_at=now() WHERE set_id=:i", i=sid)
+        closed_ids.append(sid)
+    if closed_ids:
+        audit.log(conn, admin["user_id"], "weekly_set.close_all", "weekly_set", "all", {"closed_set_ids": closed_ids})
+    return {"closed_count": len(closed_ids), "closed_set_ids": closed_ids}
 
 
 # ------------------------------------------------------------------------------------------- tác động của retire
@@ -325,10 +390,39 @@ def _infer_domain_and_topic(
 
 
 def current_set(conn: Connection) -> dict:
-    s = q1(conn, "SELECT * FROM live.weekly_sets WHERE status='published'")
+    s = q1(conn, "SELECT * FROM live.weekly_sets WHERE status='published' ORDER BY published_at DESC NULLS LAST, set_id DESC LIMIT 1")
     if not s:
         raise not_found("Chưa có bộ đề nào đang mở")
     return s
+
+
+def learner_open_sets(conn: Connection, user_id: int | None = None) -> dict:
+    """Trả về tất cả các bộ đề tuần đang mở (published) để Học viên chọn xem kệ của từng chu kỳ."""
+    rows = q(conn, "SELECT * FROM live.weekly_sets WHERE status='published' ORDER BY published_at DESC NULLS LAST, set_id DESC")
+    items = []
+    for s in rows:
+        n = q1(conn, "SELECT count(*) AS n FROM live.weekly_set_items i JOIN live.questions qq USING (question_id) WHERE i.set_id=:s AND NOT i.is_voided AND qq.status='ready'", s=s["set_id"])["n"]
+        solved_n = 0
+        if user_id:
+            solved_n = q1(
+                conn,
+                """SELECT COUNT(DISTINCT sub.question_id) AS n
+                   FROM live.submissions sub
+                   JOIN live.weekly_set_items i USING (question_id)
+                   JOIN live.questions qq USING (question_id)
+                   WHERE i.set_id=:s AND NOT i.is_voided AND qq.status='ready' AND sub.user_id=:u AND sub.submission_status='passed'""",
+                s=s["set_id"],
+                u=user_id,
+            )["n"] or 0
+        items.append({
+            "set_id": s["set_id"],
+            "title": s["title"],
+            "week_start": s["week_start"],
+            "ends_at": ends_at(s["week_start"]),
+            "question_count": n,
+            "solved_count": solved_n,
+        })
+    return {"items": items, "total": len(items)}
 
 
 def learner_view(conn: Connection, user_id: int | None = None) -> dict:
@@ -350,8 +444,13 @@ def learner_view(conn: Connection, user_id: int | None = None) -> dict:
             "question_count": n, "solved_count": solved_n}
 
 
-def learner_questions(conn: Connection, difficulty, skill_id, solved, search, page: int, size: int, user_id: int | None = None) -> dict:
-    s = current_set(conn)
+def learner_questions(conn: Connection, difficulty, skill_id, solved, search, page: int, size: int, user_id: int | None = None, set_id: int | None = None) -> dict:
+    if set_id is not None:
+        s = q1(conn, "SELECT * FROM live.weekly_sets WHERE set_id=:i AND status='published'", i=set_id)
+        if not s:
+            raise not_found("Bộ đề tuần này chưa mở hoặc đã đóng")
+    else:
+        s = current_set(conn)
     conds, p = ["i.set_id=:s", "NOT i.is_voided", "qq.status='ready'"], {"s": s["set_id"], "u": user_id or 0}
     if difficulty:
         conds.append("qq.difficulty=:d"); p["d"] = difficulty
@@ -423,18 +522,19 @@ def learner_questions(conn: Connection, difficulty, skill_id, solved, search, pa
 
 
 def learner_question(conn: Connection, question_id: int, user_id: int | None = None) -> dict:
-    s = current_set(conn)
     r = q1(conn, """SELECT i.position, qq.question_id, qq.title, qq.question, qq.difficulty, qq.skill_ids, qq.tables_used, qq.schema_text, i.is_voided,
                            qq.source_draft_id, qq.created_at, d.job_id, j.topic AS job_topic,
                            COALESCE(d.blueprint->'candidate'->>'business_domain', d.blueprint->>'business_domain') AS blueprint_domain,
                            EXISTS (SELECT 1 FROM live.submissions sub WHERE sub.user_id=:u AND sub.question_id=qq.question_id AND sub.submission_status='passed') AS solved,
                            (SELECT count(*) FROM live.submissions sub WHERE sub.user_id=:u AND sub.question_id=qq.question_id) AS attempt_count
                     FROM live.weekly_set_items i
+                    JOIN live.weekly_sets s ON s.set_id = i.set_id
                     JOIN live.questions qq USING (question_id)
                     LEFT JOIN draft.question_drafts d ON d.draft_id = qq.source_draft_id
                     LEFT JOIN draft.generation_jobs j ON j.job_id = d.job_id
-                    WHERE i.set_id=:s AND i.question_id=:q AND NOT i.is_voided AND qq.status='ready'""",
-           s=s["set_id"], q=question_id, u=user_id or 0)
+                    WHERE s.status='published' AND i.question_id=:q AND NOT i.is_voided AND qq.status='ready'
+                    LIMIT 1""",
+           q=question_id, u=user_id or 0)
     if not r:
         raise not_found("Không tìm thấy câu hỏi")          # không thuộc bộ đề đang mở ⇒ 404 (không lộ tồn tại)
     smap = {x["skill_id"]: x for x in q(conn, "SELECT skill_id, code, name FROM core.skills")}

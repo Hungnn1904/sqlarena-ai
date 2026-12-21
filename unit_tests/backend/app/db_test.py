@@ -147,7 +147,7 @@ def test_ensure_runtime_schema_creates_missing_tables_and_heals_stale_records():
         db.ensure_runtime_schema()
 
     m_defaults.assert_called_once_with(fake_conn)
-    assert fake_conn.exec_driver_sql.call_count == 6
+    assert fake_conn.exec_driver_sql.call_count == 8
     assert any("INSERT INTO live.audit_logs" in s for s in executed_sqls)
     assert any("UPDATE live.questions SET question=:qt" in s for s in executed_sqls)
     assert any("UPDATE draft.question_drafts SET question=:qt" in s for s in executed_sqls)
@@ -178,5 +178,5 @@ def test_ensure_runtime_schema_noop_when_all_tables_and_constraints_clean():
     ):
         db.ensure_runtime_schema()
 
-    assert fake_conn.exec_driver_sql.call_count == 2
+    assert fake_conn.exec_driver_sql.call_count == 4
     m_ex.assert_not_called()

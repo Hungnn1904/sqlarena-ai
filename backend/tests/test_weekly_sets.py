@@ -98,7 +98,7 @@ def test_publish_gates(client, admin_h):
     second = _create(client, admin_h, week="2026-10-26").json()["set_id"]
     client.put(f"/api/v1/admin/weekly-sets/{second}/items", json={"question_ids": [make_question(1)]}, headers=admin_h)
     r = client.post(f"/api/v1/admin/weekly-sets/{second}/publish", headers=admin_h)
-    assert r.status_code == 409 and r.json()["code"] == "ANOTHER_SET_PUBLISHED"
+    assert r.status_code == 200 and r.json()["status"] == "published"
 
 
 def test_dataset_version_must_match_world(client, admin_h):
@@ -122,12 +122,12 @@ def test_dataset_version_must_match_world(client, admin_h):
             db.ex(conn, "UPDATE core.worlds SET dataset_version = dataset_version - 1")
 
 
-def test_db_enforces_single_published_set():
+def test_db_allows_multiple_published_sets():
     with db.begin() as conn:
         db.ex(conn, "INSERT INTO live.weekly_sets (title, week_start, status, published_at) VALUES ('a', '2026-01-05', 'published', now())")
-    with pytest.raises(Exception, match="weekly_sets_one_published_idx"):
-        with db.begin() as conn:
-            db.ex(conn, "INSERT INTO live.weekly_sets (title, week_start, status, published_at) VALUES ('b', '2026-01-12', 'published', now())")
+        db.ex(conn, "INSERT INTO live.weekly_sets (title, week_start, status, published_at) VALUES ('b', '2026-01-12', 'published', now())")
+        n = db.q1(conn, "SELECT count(*) AS n FROM live.weekly_sets WHERE status='published'")["n"]
+    assert n == 2
 
 
 def _published(client, h, easy=2, hard=1):

@@ -34,10 +34,14 @@ def test_weekly_and_question_feedback_comment_routes():
         assert client.get("/weekly/current").json() == {"set_id": 1}
         m_v.assert_called_once_with("CONN", 42)
 
+    with patch.object(learner_router, "begin", _fake_begin), patch.object(learner_router.weekly, "learner_open_sets", return_value={"items": [], "total": 0}) as m_open:
+        assert client.get("/weekly/open").json() == {"items": [], "total": 0}
+        m_open.assert_called_once_with("CONN", 42)
+
     with patch.object(learner_router, "begin", _fake_begin), patch.object(learner_router.weekly, "learner_questions", return_value={"items": []}) as m_qs:
         r = client.get("/weekly/current/questions?difficulty=2&skill_id=3&solved=true&q=join&page=1&page_size=50")
         assert r.status_code == 200
-        m_qs.assert_called_once_with("CONN", 2, 3, True, "join", 1, 50, 42)
+        m_qs.assert_called_once_with("CONN", 2, 3, True, "join", 1, 50, 42, set_id=None)
 
     with patch.object(learner_router, "begin", _fake_begin), patch.object(learner_router.weekly, "learner_history", return_value={"items": []}) as m_h:
         assert client.get("/weekly/history?page=2&page_size=10").status_code == 200

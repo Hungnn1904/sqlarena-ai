@@ -16,6 +16,7 @@ import {
   FilePlus2,
   Sparkles,
   CalendarRange,
+  ChevronDown,
   Users,
   Database,
   RotateCcw,
@@ -43,7 +44,6 @@ import {
   getAdminQuestionDetail,
   retireAdminQuestion,
   restoreAdminQuestion,
-  toggleAdminQuestionSource,
   getAdminQuestionGroups,
   getAdminQuestionGroupDetail,
   createAdminQuestionGroup,
@@ -57,6 +57,9 @@ import {
   removeAdminWeeklySetItem,
   publishAdminWeeklySet,
   closeAdminWeeklySet,
+  reopenAdminWeeklySet,
+  openAllAdminWeeklySets,
+  closeAllAdminWeeklySets,
   getAdminUsers,
   getAdminUserDetail,
   updateAdminUser,
@@ -251,6 +254,7 @@ export default function AdminPortal({
   const [selectedWeeklySetId, setSelectedWeeklySetId] = useState<number | null>(null);
   const [weeklySetDetail, setWeeklySetDetail] = useState<any>(null);
   const [loadingWeeklyDetail, setLoadingWeeklyDetail] = useState(false);
+  const [weeklyTocOpen, setWeeklyTocOpen] = useState(true);
 
   // Tab 5: Bank
   const [allBankStatusFilter, setAllBankStatusFilter] = useState<string>('');
@@ -647,8 +651,8 @@ export default function AdminPortal({
       });
       setMsg(
         job.status === 'done'
-          ? `Đã sinh xong ${job.created_count}/${job.requested_count} câu hỏi mới.`
-          : `Đã khởi tạo tiến trình sinh ${job.requested_count} câu hỏi AI.`
+          ? `Đã sinh xong ${totalRequestedCount} câu hỏi mới.`
+          : `Đã khởi tạo tiến trình sinh ${totalRequestedCount} câu hỏi AI.`
       );
       await Promise.all([loadJobs(), loadDrafts(), loadReadyQuestions()]);
     } catch (e: any) {
@@ -933,7 +937,22 @@ export default function AdminPortal({
   })();
 
   const rawUnassignedPool = rawApprovedPool.filter((it) => !it.in_published_set && !it.in_weekly_set);
-  const rawOnShelfPool = rawApprovedPool.filter((it) => it.in_published_set);
+  const rawOnShelfPool: (UnifiedApprovedItem & { weekly_position: number })[] = weeklySetDetail
+    ? (weeklySetDetail.items || []).map((raw: any, idx: number) => {
+        const it = normalizeGroupItem(raw);
+        return {
+          key: `ws-${weeklySetDetail.set_id}-q-${it.question_id}`,
+          question_id: Number(it.question_id),
+          draft_id: null,
+          title: it.title,
+          difficulty: Number(it.difficulty || 1),
+          tables_used: Array.isArray(it.tables_used) ? it.tables_used : [],
+          in_weekly_set: true,
+          in_published_set: weeklySetDetail.status === 'published',
+          weekly_position: Number(it.position || idx + 1),
+        };
+      })
+    : rawApprovedPool.filter((it) => it.in_published_set);
 
   const filterPoolItems = (list: typeof rawApprovedPool): UnifiedApprovedItem[] => {
     return list.filter((it) => {
@@ -1951,6 +1970,9 @@ export default function AdminPortal({
 
                   <JobActivePipelineBanner
                     job={activeRunningJob || (jobs[0]?.status === 'failed' ? jobs[0] : null)}
+                    activeJobs={jobs.filter(
+                      (j: any) => j.status === 'running' || j.status === 'queued'
+                    )}
                     elapsedSec={elapsedSec}
                     activeModel={llmUsage?.models?.generator || null}
                   />
@@ -2425,9 +2447,9 @@ export default function AdminPortal({
                             />
                             <div>
                               <div className="font-semibold text-ink">
-                                Model A · Sinh đề (SQL gốc)
+                                Đáp án chuẩn của bản nháp
                               </div>
-                              <div className="text-muted">Đáp án chuẩn của bản nháp</div>
+                              <div className="text-muted">Giữ nguyên câu lệnh SQL chuẩn hiện tại</div>
                             </div>
                           </label>
                         )}
@@ -2449,7 +2471,7 @@ export default function AdminPortal({
                             />
                             <div className="min-w-0">
                               <div className="font-semibold text-ink">
-                                Model B · Kiểm duyệt (Lượt #{rIdx + 1})
+                                Lời giải kiểm duyệt (Lượt #{rIdx + 1})
                               </div>
                               <div className="text-muted tabular-nums">
                                 Khớp {run.matched_datasets}/{run.total_datasets} bộ dữ liệu ·{' '}
@@ -2580,10 +2602,6 @@ export default function AdminPortal({
       ===================================================================== */}
       {activeTab === 'weekly' && (
         <div className="space-y-6">
-          <div className="p-3.5 rounded-xl bg-surface border border-line text-xs text-text2 leading-relaxed">
-            <strong className="text-ink">Cách hoạt động:</strong> Đề đạt <span className="font-semibold text-brand">Approved</span> (do AI tự duyệt hoặc Admin phê duyệt) sẽ nằm trong mục <strong>Câu hỏi Approved chưa có trên kệ</strong> bên dưới. Bạn tick chọn hoặc bấm <strong>+ Thêm</strong> các câu sang khung bên phải để soạn bộ đề rồi bấm <strong>Đăng</strong> lên kệ Học viên.
-          </div>
-
           {/* SECTION A: APPROVED QUESTIONS POOL & 1-CLICK BATCH PUBLISH */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             {/* Left: All Approved Questions (from both drafts 'approved' & live.questions 'ready') */}
@@ -2593,12 +2611,22 @@ export default function AdminPortal({
                   <div>
                     <h2 className="text-base font-bold text-ink">
                       {approvedShelfTab === 'on_shelf'
-                        ? `Thống kê câu hỏi đã có trên kệ (${onShelfApprovedPool.length})`
+                        ? weeklySetDetail
+                          ? `Kệ Bộ #${weeklySetDetail.set_id}: ${weeklySetDetail.title} (${onShelfApprovedPool.length})`
+                          : `Câu hỏi đã có trên kệ (${onShelfApprovedPool.length})`
                         : `Câu hỏi Approved chưa có trên kệ (${unassignedApprovedPool.length})`}
                     </h2>
                     <p className="text-xs text-muted mt-0.5">
                       {approvedShelfTab === 'on_shelf'
-                        ? 'Tổng hợp các câu hỏi đang mở trực tiếp cho học viên làm bài trên kệ hiện hành.'
+                        ? weeklySetDetail
+                          ? `Hiển thị riêng các câu hỏi thuộc Bộ #${weeklySetDetail.set_id} (${
+                              weeklySetDetail.status === 'published'
+                                ? 'Đang mở'
+                                : weeklySetDetail.status === 'draft'
+                                ? 'Bản nháp'
+                                : 'Đã đóng'
+                            }).`
+                          : 'Chọn một bộ đề tuần để xem riêng danh sách câu hỏi của tuần đó.'
                         : 'Tick chọn hoặc nắm kéo câu hỏi chưa lên kệ sang khung bên phải để soạn bộ đề tuần.'}
                     </p>
                   </div>
@@ -2662,29 +2690,62 @@ export default function AdminPortal({
                 </div>
 
                 {approvedShelfTab === 'on_shelf' && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 tabular-nums">
-                    <div className="p-2.5 rounded-xl bg-surface border border-line">
-                      <div className="text-xs text-muted">Tổng trên kệ</div>
-                      <div className="text-base font-bold text-ink">
-                        {rawOnShelfPool.length} câu
+                  <div className="space-y-2.5 pt-1 tabular-nums">
+                    {weeklySets.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label
+                          htmlFor="admin-shelf-set-select"
+                          className="text-xs font-semibold text-muted whitespace-nowrap"
+                        >
+                          Xem kệ của tuần:
+                        </label>
+                        <select
+                          id="admin-shelf-set-select"
+                          value={selectedWeeklySetId ?? ''}
+                          onChange={(e) => {
+                            const sid = Number(e.target.value);
+                            if (sid) void inspectWeeklySet(sid);
+                          }}
+                          className="flex-1 min-w-[200px] px-3 min-h-9 rounded-lg bg-surface border border-line text-xs font-semibold text-ink"
+                        >
+                          {weeklySets.map((w) => (
+                            <option key={w.set_id} value={w.set_id}>
+                              Bộ #{w.set_id}: {w.title} (
+                              {w.status === 'published'
+                                ? 'Đang mở'
+                                : w.status === 'draft'
+                                ? 'Bản nháp'
+                                : 'Đã đóng'}
+                              )
+                            </option>
+                          ))}
+                        </select>
                       </div>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-surface border border-line">
-                      <div className="text-xs text-muted">Mức Dễ</div>
-                      <div className="text-base font-bold text-brand">
-                        {rawOnShelfPool.filter((x) => x.difficulty === 1).length} câu
+                    )}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      <div className="p-2.5 rounded-xl bg-surface border border-line">
+                        <div className="text-xs text-muted">Trong bộ này</div>
+                        <div className="text-base font-bold text-ink">
+                          {rawOnShelfPool.length} câu
+                        </div>
                       </div>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-surface border border-line">
-                      <div className="text-xs text-muted">Trung bình</div>
-                      <div className="text-base font-bold text-ink">
-                        {rawOnShelfPool.filter((x) => x.difficulty === 2).length} câu
+                      <div className="p-2.5 rounded-xl bg-surface border border-line">
+                        <div className="text-xs text-muted">Mức Dễ</div>
+                        <div className="text-base font-bold text-brand">
+                          {rawOnShelfPool.filter((x) => x.difficulty === 1).length} câu
+                        </div>
                       </div>
-                    </div>
-                    <div className="p-2.5 rounded-xl bg-surface border border-line">
-                      <div className="text-xs text-muted">Mức Khó</div>
-                      <div className="text-base font-bold text-danger">
-                        {rawOnShelfPool.filter((x) => x.difficulty === 3).length} câu
+                      <div className="p-2.5 rounded-xl bg-surface border border-line">
+                        <div className="text-xs text-muted">Trung bình</div>
+                        <div className="text-base font-bold text-ink">
+                          {rawOnShelfPool.filter((x) => x.difficulty === 2).length} câu
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-surface border border-line">
+                        <div className="text-xs text-muted">Mức Khó</div>
+                        <div className="text-base font-bold text-danger">
+                          {rawOnShelfPool.filter((x) => x.difficulty === 3).length} câu
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -3214,54 +3275,98 @@ export default function AdminPortal({
             </div>
           </div>
 
-          {/* SECTION B: WEEKLY SETS MANAGEMENT & INSPECTOR (Full-width stacked — zero dead void) */}
+          {/* SECTION B: COMPACT COLLAPSIBLE WEEKLY SETS TOC & INSPECTOR */}
           <div className="space-y-4">
             <div className="bg-surface border border-line rounded-2xl overflow-hidden">
-              <div className="px-5 py-3.5 bg-soft border-b border-line flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-bold text-ink">
-                  Danh sách Bộ đề tuần ({weeklySets.length})
-                </span>
-                <span className="text-xs text-muted">
-                  Bấm vào bộ đề để xem chi tiết câu hỏi ở bảng bên dưới
-                </span>
-              </div>
-              {weeklySets.length === 0 ? (
-                <div className="p-6 text-center text-sm text-muted">
-                  Chưa có bộ đề tuần nào.
-                </div>
-              ) : (
-                <div
-                  className={
-                    weeklySets.length === 1
-                      ? 'p-4'
-                      : 'p-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 max-h-[260px] overflow-y-auto'
-                  }
+              <div className="px-4 py-3 bg-soft border-b border-line flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setWeeklyTocOpen((prev) => !prev)}
+                  className="flex items-center gap-2 text-sm font-bold text-ink hover:text-brand transition-colors"
                 >
-                  {weeklySets.map((w) => {
-                    const active = selectedWeeklySetId === w.set_id;
-                    const badgeCls =
-                      w.status === 'published'
-                        ? 'badge-easy'
-                        : w.status === 'draft'
-                        ? 'badge-medium'
-                        : 'badge-neutral';
-                    return (
-                      <div
-                        key={w.set_id}
-                        onClick={() => inspectWeeklySet(w.set_id)}
-                        className={`p-3.5 rounded-xl border cursor-pointer flex items-center justify-between gap-3 transition-colors ${
-                          active
-                            ? 'bg-soft border-brand'
-                            : 'bg-canvas border-line hover:bg-soft/60'
-                        }`}
-                      >
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-bold text-ink truncate">
-                              Bộ #{w.set_id}: {w.title}
+                  <CalendarRange className="w-4 h-4 text-brand shrink-0" />
+                  <span>Mục lục Chu kỳ Bộ đề tuần ({weeklySets.length})</span>
+                  <ChevronDown
+                    className={`w-4 h-4 text-muted transition-transform ${
+                      weeklyTocOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {weeklySets.some((w) => w.status === 'closed') && (
+                    <button
+                      type="button"
+                      data-solid-btn="true"
+                      onClick={() =>
+                        openAllAdminWeeklySets()
+                          .then((res) => {
+                            setMsg(`Đã mở tất cả ${res?.opened_count ?? 0} bộ đề tuần lên kệ Học viên.`);
+                            loadWeekly();
+                            loadReadyQuestions();
+                            loadAllBankQuestions();
+                          })
+                          .catch((e) => setErr(extractApiError(e, 'Không thể mở tất cả chu kỳ')))
+                      }
+                      className="btn-primary px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
+                    >
+                      Mở tất cả
+                    </button>
+                  )}
+                  {weeklySets.some((w) => w.status === 'published') && (
+                    <button
+                      type="button"
+                      data-solid-btn="true"
+                      onClick={() =>
+                        closeAllAdminWeeklySets()
+                          .then((res) => {
+                            setMsg(`Đã đóng tất cả ${res?.closed_count ?? 0} bộ đề tuần đang mở.`);
+                            loadWeekly();
+                            loadReadyQuestions();
+                            loadAllBankQuestions();
+                          })
+                          .catch((e) => setErr(extractApiError(e, 'Không thể đóng tất cả chu kỳ')))
+                      }
+                      className="btn-danger px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
+                    >
+                      Đóng tất cả
+                    </button>
+                  )}
+                </div>
+              </div>
+              {weeklyTocOpen &&
+                (weeklySets.length === 0 ? (
+                  <div className="p-6 text-center text-sm text-muted">
+                    Chưa có bộ đề tuần nào.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-line max-h-[240px] overflow-y-auto tabular-nums">
+                    {weeklySets.map((w) => {
+                      const active = selectedWeeklySetId === w.set_id;
+                      const badgeCls =
+                        w.status === 'published'
+                          ? 'badge-easy'
+                          : w.status === 'draft'
+                          ? 'badge-medium'
+                          : 'badge-neutral';
+                      return (
+                        <div
+                          key={w.set_id}
+                          onClick={() => inspectWeeklySet(w.set_id)}
+                          className={`px-4 py-2.5 cursor-pointer flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 transition-colors ${
+                            active
+                              ? 'bg-soft border-l-2 border-brand'
+                              : 'hover:bg-canvas'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                            <span className="text-xs font-bold text-brand shrink-0">
+                              Bộ #{w.set_id}
+                            </span>
+                            <span className="text-sm font-semibold text-ink truncate">
+                              {w.title}
                             </span>
                             <span
-                              className={`px-2 py-0.5 rounded-md text-xs font-semibold whitespace-nowrap ${badgeCls}`}
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 ${badgeCls}`}
                             >
                               {w.status === 'published'
                                 ? 'Đang mở'
@@ -3269,65 +3374,89 @@ export default function AdminPortal({
                                 ? 'Bản nháp'
                                 : 'Đã đóng'}
                             </span>
+                            <span className="text-xs text-muted whitespace-nowrap">
+                              Tuần: {w.week_start}
+                            </span>
                           </div>
-                          <div className="text-xs text-muted tabular-nums">
-                            Tuần bắt đầu: {w.week_start}
-                          </div>
-                        </div>
 
-                        <div
-                          className="flex items-center gap-2 shrink-0"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {w.status === 'draft' && (
-                            <button
-                              type="button"
-                              data-solid-btn="true"
-                              onClick={() =>
-                                publishAdminWeeklySet(w.set_id)
-                                  .then(() => {
-                                    setMsg(`Đã phát hành bộ đề tuần #${w.set_id}.`);
-                                    loadWeekly();
-                                  })
-                                  .catch((e) =>
-                                    setErr(
-                                      extractApiError(
-                                        e,
-                                        'Không thể phát hành (hãy đóng bộ đề đang mở trước)'
+                          <div
+                            className="flex items-center gap-2 shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            {w.status === 'draft' && (
+                              <button
+                                type="button"
+                                data-solid-btn="true"
+                                onClick={() =>
+                                  publishAdminWeeklySet(w.set_id)
+                                    .then(() => {
+                                      setMsg(`Đã phát hành bộ đề tuần #${w.set_id}.`);
+                                      loadWeekly();
+                                      loadReadyQuestions();
+                                      loadAllBankQuestions();
+                                    })
+                                    .catch((e) =>
+                                      setErr(
+                                        extractApiError(
+                                          e,
+                                          'Không thể phát hành (hãy đóng bộ đề đang mở trước)'
+                                        )
                                       )
                                     )
-                                  )
-                              }
-                              className="btn-primary px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
-                            >
-                              Phát hành
-                            </button>
-                          )}
-                          {w.status === 'published' && (
-                            <button
-                              type="button"
-                              data-solid-btn="true"
-                              onClick={() =>
-                                closeAdminWeeklySet(w.set_id)
-                                  .then(() => {
-                                    setMsg(`Đã đóng bộ đề tuần #${w.set_id}.`);
-                                    loadWeekly();
-                                  })
-                                  .catch((e) =>
-                                    setErr(extractApiError(e, 'Không thể đóng bộ đề tuần'))
-                                  )
-                              }
-                              className="btn-danger px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
-                            >
-                              Đóng chu kỳ
-                            </button>
-                          )}
+                                }
+                                className="btn-primary px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
+                              >
+                                Phát hành
+                              </button>
+                            )}
+                            {w.status === 'published' && (
+                              <button
+                                type="button"
+                                data-solid-btn="true"
+                                onClick={() =>
+                                  closeAdminWeeklySet(w.set_id)
+                                    .then(() => {
+                                      setMsg(`Đã đóng bộ đề tuần #${w.set_id}.`);
+                                      loadWeekly();
+                                      loadReadyQuestions();
+                                      loadAllBankQuestions();
+                                    })
+                                    .catch((e) =>
+                                      setErr(extractApiError(e, 'Không thể đóng bộ đề tuần'))
+                                    )
+                                }
+                                className="btn-danger px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
+                              >
+                                Đóng chu kỳ
+                              </button>
+                            )}
+                            {w.status === 'closed' && (
+                              <button
+                                type="button"
+                                data-solid-btn="true"
+                                onClick={() =>
+                                  reopenAdminWeeklySet(w.set_id)
+                                    .then(() => {
+                                      setMsg(`Đã mở lại bộ đề tuần #${w.set_id} lên kệ Học viên.`);
+                                      loadWeekly();
+                                      loadReadyQuestions();
+                                      loadAllBankQuestions();
+                                    })
+                                    .catch((e) =>
+                                      setErr(extractApiError(e, 'Không thể mở lại bộ đề tuần'))
+                                    )
+                                }
+                                className="btn-primary px-3 min-h-8 rounded-lg text-xs font-semibold whitespace-nowrap"
+                              >
+                                Mở lại chu kỳ
+                              </button>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+                      );
+                    })}
+                  </div>
+                ))}
             </div>
 
             <div className="bg-surface border border-line rounded-2xl overflow-hidden">
@@ -3524,23 +3653,6 @@ export default function AdminPortal({
                             }`}
                           >
                             Xem góp ý
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() =>
-                              toggleAdminQuestionSource(q.question_id, !q.is_source)
-                                .then(() => {
-                                  setMsg(`Đã cập nhật trạng thái Đề mẫu cho câu #${q.question_id}.`);
-                                  loadAllBankQuestions();
-                                })
-                                .catch((e) => setErr(extractApiError(e, 'Lỗi cập nhật Đề mẫu')))
-                            }
-                            className={`px-2.5 min-h-8 rounded-md text-xs font-semibold whitespace-nowrap ${
-                              q.is_source ? 'badge-easy' : 'btn-secondary'
-                            }`}
-                          >
-                            Đề mẫu AI: {q.is_source ? 'Bật' : 'Tắt'}
                           </button>
 
                           {q.status !== 'retired' ? (

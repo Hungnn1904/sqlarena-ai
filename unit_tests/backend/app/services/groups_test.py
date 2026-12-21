@@ -301,10 +301,10 @@ def test_pick_free_week_start_detach_and_publish_modes():
         groups.weekly.CLOSE_HOOKS.append(lambda _c, sid: hook_called.append(sid) or {"ok": True})
         with (
             patch.object(groups, "_lock_group", return_value=draft_grp),
-            patch.object(groups, "q", side_effect=[items, []]),
+            patch.object(groups, "q", side_effect=[items, [], [{"set_id": 7, "title": "Cũ"}]]),
             patch.object(groups.weekly, "_test_problems", return_value={}),
             patch.object(groups, "_pick_free_week_start", return_value=date(2026, 5, 11)),
-            patch.object(groups, "q1", side_effect=[{"set_id": 7, "title": "Cũ"}, {"set_id": 21, "title": "Mới"}, {"n": 2}]),
+            patch.object(groups, "q1", side_effect=[{"set_id": 21, "title": "Mới"}, {"n": 2}]),
             patch.object(groups, "ex", return_value=1),
             patch.object(groups.audit, "log"),
             patch.object(groups, "get", return_value={"group_id": 8, "status": "published"}),

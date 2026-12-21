@@ -97,6 +97,8 @@ export const changePassword = (current_password: string, new_password: string) =
 // 2. Learner Weekly Set, Questions & SQL Sandbox APIs
 export const getWeeklyCurrent = () => api.get('/api/v1/weekly/current').then((r) => r.data);
 
+export const getWeeklyOpenSets = () => api.get('/api/v1/weekly/open').then((r) => r.data);
+
 export const getWeeklyHistory = (page = 1) =>
   api.get(`/api/v1/weekly/history?page=${page}&page_size=20`).then((r) => r.data);
 
@@ -105,6 +107,7 @@ export const getWeeklyQuestions = (params?: {
   skill_id?: number;
   solved?: boolean;
   q?: string;
+  set_id?: number;
   page?: number;
   page_size?: number;
 }) => api.get('/api/v1/weekly/current/questions', { params }).then((r) => r.data);
@@ -370,6 +373,15 @@ export const publishAdminWeeklySet = (setId: number) =>
 
 export const closeAdminWeeklySet = (setId: number) =>
   api.post(`/api/v1/admin/weekly-sets/${setId}/close`).then((r) => r.data);
+
+export const reopenAdminWeeklySet = (setId: number) =>
+  api.post(`/api/v1/admin/weekly-sets/${setId}/reopen`).then((r) => r.data);
+
+export const openAllAdminWeeklySets = () =>
+  api.post('/api/v1/admin/weekly-sets/open-all').then((r) => r.data);
+
+export const closeAllAdminWeeklySets = () =>
+  api.post('/api/v1/admin/weekly-sets/close-all').then((r) => r.data);
 
 export const getAdminUsers = (params?: {
   role?: string;
